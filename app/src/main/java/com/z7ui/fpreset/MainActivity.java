@@ -1,0 +1,239 @@
+package com.z7ui.fpreset;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.provider.Settings;
+import android.text.format.DateFormat;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.materialswitch.MaterialSwitch;
+
+
+import java.util.Date;
+
+/**
+ * 指纹复位器：按一次主用户指纹，把被安全文件夹切换掉的指纹模板集合复位。
+ */
+public class MainActivity extends AppCompatActivity {
+
+    public static final String PREFS = "fpreset_prefs";
+    public static final String K_COUNT = "verify_count";
+    public static final String K_LAST = "last_verify_ms";
+    public static final String K_AUTO_RESET = "auto_reset_enabled";
+
+    private TextView tvLastTime;
+    private TextView tvTotal;
+    private TextView tvAutoState;
+    private TextView tvResult;
+    private TextView tvAutoHint;
+    private TextView tvRootState;
+    private TextView tvBatteryState;
+    private TextView tvHistoryEmpty;
+    private MaterialSwitch swAutoReset;
+    private EventAdapter adapter;
+    private CancellationSignal signal;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        TextView tvVersion = findViewById(R.id.tv_header_version);
+        tvVersion.setText(getString(R.string.version_fmt,
+                Updater.currentVersionName(this), Updater.currentVersionCode(this)));
+
+        if (!"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
+            TextView sub = findViewById(R.id.tv_header_sub);
+            sub.setText("注意：本工具依赖三星指纹 HAL，当前设备可能不适用");
+        }
+
+        tvLastTime = findViewById(R.id.tv_last_time);
+        tvTotal = findViewById(R.id.tv_total);
+        tvAutoState = findViewById(R.id.tv_auto_state);
+        tvResult = findViewById(R.id.tv_result);
+        tvAutoHint = findViewById(R.id.tv_auto_hint);
+        tvRootState = findViewById(R.id.tv_root_state);
+        tvBatteryState = findViewById(R.id.tv_battery_state);
+        tvHistoryEmpty = findViewById(R.id.tv_history_empty);
+        swAutoReset = findViewById(R.id.sw_auto_reset);
+
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        swAutoReset.setChecked(sp.getBoolean(K_AUTO_RESET, true));
+        swAutoReset.setOnCheckedChangeListener((b, checked) -> {
+            sp.edit().putBoolean(K_AUTO_RESET, checked).apply();
+            renderStatus();
+        });
+
+        findViewById(R.id.btn_verify).setOnClickListener(v -> startVerify());
+        findViewById(R.id.btn_enable_acc).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "打不开无障碍设置", Toast.LENGTH_SHORT).show();
+            }
+        });
+        findViewById(R.id.row_root).setOnClickListener(v -> requestRoot());
+        findViewById(R.id.row_battery).setOnClickListener(v -> requestBatteryWhitelist());
+        findViewById(R.id.btn_history_all).setOnClickListener(v ->
+                startActivity(new Intent(this, HistoryActivity.class)));
+        findViewById(R.id.row_about).setOnClickListener(v ->
+                startActivity(new Intent(this, AboutActivity.class)));
+
+        adapter = new EventAdapter();
+        RecyclerView rv = findViewById(R.id.rv_events);
+        rv.setLayoutManager(new LinearLayoutManager(this));
+        rv.setAdapter(adapter);
+
+        renderStatus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        renderStatus();
+    }
+
+    private void requestRoot() {
+        Toast.makeText(this, "正在请求 Root…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String path = RootShell.available();
+            boolean ok = !path.isEmpty();
+            runOnUiThread(() -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putBoolean("root_ok", ok).apply();
+                renderStatus();
+                Toast.makeText(this, ok ? "Root 已可用" : "未获得 Root 授权",
+                        Toast.LENGTH_SHORT).show();
+            });
+        }).start();
+    }
+
+    private boolean accessibilityEnabled() {
+        String s = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (s == null) {
+            return false;
+        }
+        // 各 ROM 存法不同：有的写全名 pkg/pkg.Cls，有的写 pkg/.Cls
+        String full = getPackageName() + "/" + AutoResetService.class.getName();
+        String shortForm = getPackageName() + "/." + AutoResetService.class.getSimpleName();
+        return s.contains(full) || s.contains(shortForm);
+    }
+
+    private boolean batteryWhitelisted() {
+        android.os.PowerManager pm = (android.os.PowerManager)
+                getSystemService(android.content.Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void requestBatteryWhitelist() {
+        try {
+            Intent i = new Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "打不开电池设置", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void renderStatus() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long last = sp.getLong(K_LAST, 0L);
+        tvLastTime.setText(last == 0 ? "—"
+                : DateFormat.format("MM-dd HH:mm", new Date(last)));
+
+        tvTotal.setText(String.valueOf(Db.get(this).resetCount()));
+
+        boolean auto = sp.getBoolean(K_AUTO_RESET, true);
+        boolean acc = accessibilityEnabled();
+        if (!auto) {
+            tvAutoState.setText("已关闭");
+            tvAutoState.setTextColor(getColor(R.color.state_warn));
+            tvAutoHint.setText("自动复位已关闭，需要手动按按钮");
+        } else if (!acc) {
+            tvAutoState.setText("未就绪");
+            tvAutoState.setTextColor(getColor(R.color.state_warn));
+            tvAutoHint.setText("还没开启无障碍服务：设置 → 无障碍 → 指纹复位器");
+        } else if (!sp.getBoolean("root_ok", false)) {
+            tvAutoState.setText("缺 Root");
+            tvAutoState.setTextColor(getColor(R.color.state_warn));
+            tvAutoHint.setText("自动检测安全文件夹需要 Root：点下面「Root 权限」授权");
+        } else {
+            tvAutoState.setText("已开启");
+            tvAutoState.setTextColor(getColor(R.color.state_ok));
+            tvAutoHint.setText(R.string.auto_reset_desc);
+        }
+        findViewById(R.id.btn_enable_acc).setVisibility(
+                auto && !acc ? android.view.View.VISIBLE : android.view.View.GONE);
+
+        boolean rootOk = sp.getBoolean("root_ok", false);
+        tvRootState.setText(rootOk ? "已授权" : "点此申请");
+        tvRootState.setTextColor(getColor(rootOk ? R.color.state_ok : R.color.state_warn));
+
+        boolean white = batteryWhitelisted();
+        tvBatteryState.setText(white ? "不受限制" : "受限制 · 点此设置");
+        tvBatteryState.setTextColor(getColor(white ? R.color.state_ok : R.color.state_warn));
+
+        adapter.submit(Db.get(this).recent(5));
+        tvHistoryEmpty.setVisibility(adapter.getItemCount() == 0
+                ? android.view.View.VISIBLE : android.view.View.GONE);
+    }
+
+    private void startVerify() {
+        if (signal != null) {
+            try {
+                signal.cancel();
+            } catch (Exception ignored) {
+            }
+        }
+        signal = new CancellationSignal();
+        tvResult.setText("等待指纹…");
+
+        BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+                .setTitle("验证指纹")
+                .setSubtitle("请按一次已录入的指纹")
+                .setDescription("让系统（主用户）重新确认一次指纹，复位指纹模板集合")
+                .setNegativeButton("取消", getMainExecutor(), (d, w) ->
+                        tvResult.setText("已取消"))
+                .build();
+
+        prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                sp.edit()
+                        .putInt(K_COUNT, sp.getInt(K_COUNT, 0) + 1)
+                        .putLong(K_LAST, System.currentTimeMillis())
+                        .apply();
+                Db.get(MainActivity.this).log("reset", "手动", true);
+                tvResult.setText("✅ 指纹复位成功");
+                Toast.makeText(MainActivity.this, "指纹复位成功", Toast.LENGTH_SHORT).show();
+                renderStatus();
+            }
+
+            @Override
+            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                tvResult.setText("失败/取消：" + errorCode + " " + errString);
+            }
+
+            @Override
+            public void onAuthenticationFailed() {
+                tvResult.setText("指纹不匹配，请重试");
+            }
+        });
+    }
+}

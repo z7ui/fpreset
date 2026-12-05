@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# 本地配置（含 SDK 路径，不该入库）
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 签名材料：口令在这儿，绝不入库
+keystore/
+*.jks
+*.keystore
+keystore.properties

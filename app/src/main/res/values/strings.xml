@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">指纹复位器</string>
+    <string name="tile_label">指纹复位</string>
+    <string name="accessibility_desc">用于检测「你何时离开安全文件夹」，离开后自动弹出一次指纹复位。不会读取屏幕内容，也不会操作其他应用。</string>
+
+    <string name="header_sub">三星 Galaxy 专用</string>
+    <string name="btn_verify">按指纹复位</string>
+    <string name="auto_reset_title">自动复位</string>
+    <string name="auto_reset_desc">用指纹进过安全文件夹、回到桌面时，自动弹出一次指纹复位</string>
+    <string name="history_title">复位记录</string>
+    <string name="history_empty">还没有记录</string>
+    <string name="history_all">全部</string>
+
+    <string name="info_body">用指纹进过「安全文件夹」后，支付宝、银河证券会误报「指纹信息已变更」。
+
+按一下指纹，把指纹模板复位，银行 App 即可恢复。</string>
+    <string name="about">关于</string>
+    <string name="about_title">关于</string>
+    <string name="version_fmt">v%1$s · build %2$d</string>
+    <string name="update_checking">检查中…</string>
+    <string name="update_latest">已是最新</string>
+    <string name="update_new">有新版本 %1$s</string>
+    <string name="link_blog">作者博客</string>
+    <string name="link_repo">源代码</string>
+    <string name="link_more">更多应用</string>
+    <string name="crash_title">崩溃记录</string>
+    <string name="crash_none">没有崩溃记录</string>
+</resources>
