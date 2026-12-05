@@ -37,7 +37,6 @@ public class AutoResetService extends AccessibilityService {
     private String lastPkg;
     private long lastTriggerAt = 0L;
     private long lastRootPoll = 0L;
-    private long lastRootTry = 0L;
     private int lastSfAccept = -1;
     private long lastFormatWarn = 0L;
 
@@ -84,17 +83,10 @@ public class AutoResetService extends AccessibilityService {
         long now = System.currentTimeMillis();
 
         if (!rootOk) {
-            if (now - lastRootTry < 30_000L) {
-                return;
-            }
-            lastRootTry = now;
-            String path = RootShell.available();
-            if (path.isEmpty()) {
-                return;
-            }
-            sp.edit().putBoolean("root_ok", true).apply();
-            Log.d(TAG, "root granted via " + path);
-            rootOk = true;
+            // 后台不主动跑 su：KSU/Magisk 会把未授权的 su 调用变成一次授权弹窗，
+            // 每 30 秒弹一次很打扰，而且超时后还会触发冷却、把「有 root」误判成「没 root」。
+            // 等用户在界面上点过「Root 权限」、root_ok 置 true 之后，这里自然恢复正常。
+            return;
         }
 
         if (!screenOn()) {

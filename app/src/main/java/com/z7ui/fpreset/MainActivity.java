@@ -103,16 +103,22 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestRoot() {
-        Toast.makeText(this, "正在请求 Root…", Toast.LENGTH_SHORT).show();
+        boolean had = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("root_ok", false);
+        Toast.makeText(this,
+                had ? "正在重新检测 Root…" : "正在请求 Root…请在系统弹窗里点「允许」",
+                Toast.LENGTH_LONG).show();
         new Thread(() -> {
-            String path = RootShell.available();
+            // 用 requestWithConsent：跳过冷却、最多等 20 秒，够点授权弹窗
+            String path = RootShell.requestWithConsent();
             boolean ok = !path.isEmpty();
             runOnUiThread(() -> {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                         .putBoolean("root_ok", ok).apply();
                 renderStatus();
-                Toast.makeText(this, ok ? "Root 已可用" : "未获得 Root 授权",
-                        Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,
+                        ok ? "Root 已可用"
+                           : "没拿到授权：确认在 KSU / Magisk 里已给本应用放行，再点这里重试",
+                        Toast.LENGTH_LONG).show();
             });
         }).start();
     }
@@ -167,11 +173,14 @@ public class MainActivity extends AppCompatActivity {
         } else if (!acc) {
             tvAutoState.setText("未就绪");
             tvAutoState.setTextColor(getColor(R.color.state_warn));
-            tvAutoHint.setText("还没开启无障碍服务：设置 → 无障碍 → 指纹复位器");
+            // 装新版本会把无障碍授权冲掉，这是 Android 的行为，用户很容易误以为是功能坏了
+            tvAutoHint.setText("无障碍服务没开（更新安装包后需要重新开一次）："
+                    + "设置 → 无障碍 → 指纹复位器");
         } else if (!sp.getBoolean("root_ok", false)) {
             tvAutoState.setText("缺 Root");
             tvAutoState.setTextColor(getColor(R.color.state_warn));
-            tvAutoHint.setText("自动检测安全文件夹需要 Root：点下面「Root 权限」授权");
+            tvAutoHint.setText("自动检测安全文件夹需要 Root：点下面「Root 权限」，"
+                    + "在系统弹窗里点「允许」");
         } else {
             tvAutoState.setText("已开启");
             tvAutoState.setTextColor(getColor(R.color.state_ok));
