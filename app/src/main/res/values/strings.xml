@@ -26,4 +26,89 @@
     <string name="link_more">更多应用</string>
     <string name="crash_title">崩溃记录</string>
     <string name="crash_none">没有崩溃记录</string>
+
+    <!-- 主界面 -->
+    <string name="label_last_reset">上次复位</string>
+    <string name="label_total_count">累计次数</string>
+    <string name="label_auto_mode">自动模式</string>
+    <string name="info_title">它是做什么的</string>
+    <string name="btn_enable_accessibility">去开启无障碍（自动复位需要）</string>
+    <string name="label_battery">电池优化</string>
+    <string name="label_root">Root 权限（检测安全文件夹指纹）</string>
+    <string name="placeholder_dash">—</string>
+
+    <string name="auto_state_off">已关闭</string>
+    <string name="auto_hint_off">自动复位已关闭，需要手动按按钮</string>
+    <string name="auto_state_not_ready">未就绪</string>
+    <string name="auto_hint_no_accessibility">无障碍服务没开（更新安装包后需要重新开一次）：设置 → 无障碍 → 指纹复位器</string>
+    <string name="auto_state_no_root">缺 Root</string>
+    <string name="auto_hint_no_root">自动检测安全文件夹需要 Root：点下面「Root 权限」，在系统弹窗里点「允许」</string>
+    <string name="auto_state_on">已开启</string>
+
+    <string name="root_granted">已授权</string>
+    <string name="root_request">点此申请</string>
+    <string name="root_checking_update">正在重新检测 Root…</string>
+    <string name="root_checking_new">正在请求 Root…请在系统弹窗里点「允许」</string>
+    <string name="root_available">Root 已可用</string>
+    <string name="root_failed">没拿到授权：确认在 KSU / Magisk 里已给本应用放行，再点这里重试</string>
+
+    <string name="battery_unrestricted">不受限制</string>
+    <string name="battery_restricted">受限制 · 点此设置</string>
+
+    <string name="device_not_supported_note">注意：本工具依赖三星指纹 HAL，当前设备可能不适用</string>
+    <string name="toast_no_accessibility_settings">打不开无障碍设置</string>
+    <string name="toast_no_battery_settings">打不开电池设置</string>
+
+    <!-- 指纹弹窗 -->
+    <string name="biometric_title">验证指纹</string>
+    <string name="biometric_subtitle">请按一次已录入的指纹</string>
+    <string name="biometric_subtitle_auto">让系统重新确认主用户指纹</string>
+    <string name="biometric_description">让系统（主用户）重新确认一次指纹，复位指纹模板集合</string>
+    <string name="action_cancel">取消</string>
+    <string name="verifying">等待指纹…</string>
+    <string name="cancelled">已取消</string>
+    <string name="reset_ok">✅ 指纹复位成功</string>
+    <string name="toast_reset_ok">指纹复位成功</string>
+    <string name="auth_error_format">失败/取消：%1$d %2$s</string>
+    <string name="fingerprint_mismatch">指纹不匹配，请重试</string>
+
+    <!-- 关于页 -->
+    <string name="about_check_update">检查更新</string>
+    <string name="about_device">适用设备</string>
+    <string name="about_clear_records">清理复位记录</string>
+    <string name="about_permissions">权限说明</string>
+    <string name="author_format">作者：%1$s</string>
+    <string name="records_count_format">%1$d 条</string>
+    <string name="action_close">关闭</string>
+    <string name="action_clear">清除</string>
+    <string name="action_confirm_clear">清理</string>
+    <string name="action_ok">知道了</string>
+    <string name="action_later">以后再说</string>
+    <string name="action_download">去下载</string>
+
+    <string name="crash_hint">上次运行崩溃过，点击查看</string>
+    <string name="clear_records_title">清理复位记录</string>
+    <string name="clear_records_message">会删除所有复位记录与安全文件夹事件，确定？</string>
+    <string name="toast_cleared">已清理</string>
+
+    <string name="device_dialog_title">适用设备</string>
+    <string name="device_dialog_message">适用：三星 Galaxy 手机（One UI，带「安全文件夹」）。\n\n原理：用指纹进入安全文件夹后，三星指纹 HAL 报给 IFAA 的指纹模板集合会切换，支付宝 / 银河证券等 IFAA App 会误报「指纹信息已变更」。本工具通过一次主用户指纹验证，把模板集合复位回主用户。\n\n其他品牌手机没有这套「三星 HAL + IFAA」组合，本工具无效。</string>
+
+    <string name="permissions_title">权限说明</string>
+    <string name="permissions_message">生物识别：按一次指纹做复位，不读取指纹数据。\n\nRoot：可选。只执行一条只读命令 dumpsys fingerprint，用来判断你是否用指纹进过安全文件夹；不修改任何系统数据。\n\n无障碍服务：只判断「是否进入/离开安全文件夹」，不读取屏幕内容，也不会操作其他应用。\n\n网络：只用于「检查更新」，不上传任何数据。\n\n没有存储、联系人、短信、相机、位置、使用情况等任何其他权限。</string>
+
+    <string name="toast_latest">已是最新版本</string>
+    <string name="toast_no_browser">没有可用的浏览器</string>
+    <string name="update_dialog_title">发现新版本 %1$s</string>
+    <string name="update_current_format">当前 v%1$s，最新 %2$s</string>
+
+    <!-- 记录 -->
+    <string name="record_reset_format">指纹复位 · %1$s</string>
+    <string name="record_reset_failed_format">指纹复位 · %1$s（失败）</string>
+    <string name="record_sf_open">打开安全文件夹</string>
+    <string name="record_sf_leave">离开安全文件夹</string>
+    <string name="trigger_manual">手动</string>
+    <string name="trigger_auto">自动</string>
+    <string name="trigger_fingerprint">指纹</string>
+    <string name="trigger_system">系统</string>
 </resources>

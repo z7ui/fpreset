@@ -83,7 +83,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="检查更新"
+                            android:text="@string/about_check_update"
                             android:textColor="?android:textColorPrimary"
                             android:textSize="15sp" />
 
@@ -205,7 +205,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="适用设备"
+                        android:text="@string/about_device"
                         android:textColor="?android:textColorPrimary"
                         android:textSize="15sp" />
 
@@ -244,7 +244,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="清理复位记录"
+                            android:text="@string/about_clear_records"
                             android:textColor="?android:textColorPrimary"
                             android:textSize="15sp" />
 
@@ -273,7 +273,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="权限说明"
+                            android:text="@string/about_permissions"
                             android:textColor="?android:textColorPrimary"
                             android:textSize="15sp" />
 

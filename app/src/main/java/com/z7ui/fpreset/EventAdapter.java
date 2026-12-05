@@ -1,5 +1,6 @@
 package com.z7ui.fpreset;
 
+import android.content.Context;
 import android.text.format.DateFormat;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -36,20 +37,51 @@ public class EventAdapter extends RecyclerView.Adapter<EventAdapter.VH> {
     @Override
     public void onBindViewHolder(@NonNull VH h, int position) {
         Db.Event e = items.get(position);
-        h.title.setText(titleOf(e));
+        h.title.setText(titleOf(h.itemView.getContext(), e));
         h.time.setText(DateFormat.format("MM-dd HH:mm", new Date(e.ts)).toString());
     }
 
-    private String titleOf(Db.Event e) {
-        switch (e.kind) {
-            case "reset":
-                return "指纹复位 · " + e.trigger + (e.ok == 1 ? "" : "（失败）");
-            case "sf_open":
-                return "打开安全文件夹";
-            case "sf_leave":
-                return "离开安全文件夹";
+    private String titleOf(Context ctx, Db.Event e) {
+        if (Db.KIND_RESET.equals(e.kind)) {
+            String trigger = triggerLabel(ctx, e.trigger);
+            return e.ok == 1
+                    ? ctx.getString(R.string.record_reset_format, trigger)
+                    : ctx.getString(R.string.record_reset_failed_format, trigger);
+        }
+        if (Db.KIND_SF_OPEN.equals(e.kind)) {
+            return ctx.getString(R.string.record_sf_open);
+        }
+        if (Db.KIND_SF_LEAVE.equals(e.kind)) {
+            return ctx.getString(R.string.record_sf_leave);
+        }
+        // 未知类型保持原样显示，方便排查
+        return e.kind;
+    }
+
+    private String triggerLabel(Context ctx, String trigger) {
+        if (trigger == null) {
+            return "";
+        }
+        switch (trigger) {
+            case Db.TRIGGER_MANUAL:
+                return ctx.getString(R.string.trigger_manual);
+            case Db.TRIGGER_AUTO:
+                return ctx.getString(R.string.trigger_auto);
+            case Db.TRIGGER_FINGERPRINT:
+                return ctx.getString(R.string.trigger_fingerprint);
+            case Db.TRIGGER_SYSTEM:
+                return ctx.getString(R.string.trigger_system);
+            // 兼容尚未迁移的旧数据
+            case "手动":
+                return ctx.getString(R.string.trigger_manual);
+            case "自动":
+                return ctx.getString(R.string.trigger_auto);
+            case "指纹":
+                return ctx.getString(R.string.trigger_fingerprint);
+            case "系统":
+                return ctx.getString(R.string.trigger_system);
             default:
-                return e.kind;
+                return trigger;
         }
     }
 
@@ -61,13 +93,11 @@ public class EventAdapter extends RecyclerView.Adapter<EventAdapter.VH> {
     static class VH extends RecyclerView.ViewHolder {
         final TextView title;
         final TextView time;
-        final View dot;
 
         VH(@NonNull View itemView) {
             super(itemView);
             title = itemView.findViewById(R.id.tv_event_title);
             time = itemView.findViewById(R.id.tv_event_time);
-            dot = itemView.findViewById(R.id.v_dot);
         }
     }
 }

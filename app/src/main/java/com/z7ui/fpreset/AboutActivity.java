@@ -33,7 +33,7 @@ public class AboutActivity extends AppCompatActivity {
                 Updater.currentVersionName(this), Updater.currentVersionCode(this)));
 
         TextView tvAuthor = findViewById(R.id.tv_author);
-        tvAuthor.setText("作者：" + AppMeta.AUTHOR);
+        tvAuthor.setText(getString(R.string.author_format, AppMeta.AUTHOR));
         tvAuthor.setOnClickListener(v -> open(AppMeta.AUTHOR_URL));
 
         TextView tvMeta = findViewById(R.id.tv_meta);
@@ -61,13 +61,13 @@ public class AboutActivity extends AppCompatActivity {
             return;
         }
         card.setVisibility(View.VISIBLE);
-        state.setText("上次运行崩溃过，点击查看");
+        state.setText(R.string.crash_hint);
         findViewById(R.id.row_crash).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
-                        .setTitle("崩溃记录")
+                        .setTitle(R.string.crash_title)
                         .setMessage(last)
-                        .setPositiveButton("关闭", null)
-                        .setNegativeButton("清除", (d, w) -> {
+                        .setPositiveButton(R.string.action_close, null)
+                        .setNegativeButton(R.string.action_clear, (d, w) -> {
                             Crashes.clear(this);
                             card.setVisibility(View.GONE);
                         })
@@ -84,14 +84,10 @@ public class AboutActivity extends AppCompatActivity {
         tv.setTextColor(getColor(samsung ? R.color.state_ok : R.color.state_warn));
         findViewById(R.id.row_device).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
-                        .setTitle("适用设备")
+                        .setTitle(R.string.device_dialog_title)
                         .setMessage(
-                                "适用：三星 Galaxy 手机（One UI，带「安全文件夹」）。\n\n"
-                                        + "原理：用指纹进入安全文件夹后，三星指纹 HAL 报给 IFAA 的指纹模板集合会切换，"
-                                        + "支付宝 / 银河证券等 IFAA App 会误报「指纹信息已变更」。本工具通过一次"
-                                        + "主用户指纹验证，把模板集合复位回主用户。\n\n"
-                                        + "其他品牌手机没有这套「三星 HAL + IFAA」组合，本工具无效。")
-                        .setPositiveButton("知道了", null)
+                                getString(R.string.device_dialog_message))
+                        .setPositiveButton(R.string.action_ok, null)
                         .show());
     }
 
@@ -100,20 +96,20 @@ public class AboutActivity extends AppCompatActivity {
         refreshRecords();
         findViewById(R.id.row_clear_records).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
-                        .setTitle("清理复位记录")
-                        .setMessage("会删除所有复位记录与安全文件夹事件，确定？")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("清理", (d, w) -> {
+                        .setTitle(R.string.clear_records_title)
+                        .setMessage(R.string.clear_records_message)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(R.string.action_confirm_clear, (d, w) -> {
                             Db.get(this).clear();
                             refreshRecords();
-                            toast("已清理");
+                            toast(getString(R.string.toast_cleared));
                         })
                         .show());
     }
 
     private void refreshRecords() {
         if (tvRecordsState != null) {
-            tvRecordsState.setText(Db.get(this).count() + " 条");
+            tvRecordsState.setText(getString(R.string.records_count_format, Db.get(this).count()));
         }
     }
 
@@ -126,16 +122,9 @@ public class AboutActivity extends AppCompatActivity {
     private void setupPerms() {
         findViewById(R.id.row_perms).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
-                        .setTitle("权限说明")
-                        .setMessage(
-                                "生物识别：按一次指纹做复位，不读取指纹数据。\n\n"
-                                        + "Root：可选。只执行一条只读命令 dumpsys fingerprint，"
-                                        + "用来判断你是否用指纹进过安全文件夹；不修改任何系统数据。\n\n"
-                                        + "无障碍服务：只判断「是否回到桌面」，不读取屏幕内容，"
-                                        + "也不会操作其他应用。\n\n"
-                                        + "网络：只用于「检查更新」，不上传任何数据。\n\n"
-                                        + "没有存储、联系人、短信、相机、位置、使用情况等任何其他权限。")
-                        .setPositiveButton("知道了", null)
+                        .setTitle(R.string.permissions_title)
+                        .setMessage(R.string.permissions_message)
+                        .setPositiveButton(R.string.action_ok, null)
                         .show());
     }
 
@@ -153,19 +142,19 @@ public class AboutActivity extends AppCompatActivity {
             if (info == null) {
                 tvUpdateState.setText(R.string.update_latest);
                 if (manual) {
-                    toast("已是最新版本");
+                    toast(getString(R.string.toast_latest));
                 }
                 return;
             }
             tvUpdateState.setText(getString(R.string.update_new, info.version));
             if (manual) {
                 new AlertDialog.Builder(this)
-                        .setTitle("发现新版本 " + info.version)
+                        .setTitle(getString(R.string.update_dialog_title, info.version))
                         .setMessage(TextUtils.isEmpty(info.notes)
-                                ? "当前 v" + Updater.currentVersionName(this) + "，最新 " + info.version
+                                ? getString(R.string.update_current_format, Updater.currentVersionName(this), info.version)
                                 : info.notes)
-                        .setNegativeButton("以后再说", null)
-                        .setPositiveButton("去下载", (d, w) -> open(info.apkUrl))
+                        .setNegativeButton(R.string.action_later, null)
+                        .setPositiveButton(R.string.action_download, (d, w) -> open(info.apkUrl))
                         .show();
             }
         });
@@ -175,7 +164,7 @@ public class AboutActivity extends AppCompatActivity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (ActivityNotFoundException e) {
-            toast("没有可用的浏览器");
+            toast(getString(R.string.toast_no_browser));
         }
     }
 

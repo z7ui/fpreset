@@ -52,7 +52,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (!"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
             TextView sub = findViewById(R.id.tv_header_sub);
-            sub.setText("注意：本工具依赖三星指纹 HAL，当前设备可能不适用");
+            sub.setText(R.string.device_not_supported_note);
         }
 
         tvLastTime = findViewById(R.id.tv_last_time);
@@ -78,7 +78,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             } catch (Exception e) {
-                Toast.makeText(this, "打不开无障碍设置", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.toast_no_accessibility_settings, Toast.LENGTH_SHORT).show();
             }
         });
         findViewById(R.id.row_root).setOnClickListener(v -> requestRoot());
@@ -105,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
     private void requestRoot() {
         boolean had = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("root_ok", false);
         Toast.makeText(this,
-                had ? "正在重新检测 Root…" : "正在请求 Root…请在系统弹窗里点「允许」",
+                had ? getString(R.string.root_checking_update) : getString(R.string.root_checking_new),
                 Toast.LENGTH_LONG).show();
         new Thread(() -> {
             // 用 requestWithConsent：跳过冷却、最多等 20 秒，够点授权弹窗
@@ -116,8 +116,7 @@ public class MainActivity extends AppCompatActivity {
                         .putBoolean("root_ok", ok).apply();
                 renderStatus();
                 Toast.makeText(this,
-                        ok ? "Root 已可用"
-                           : "没拿到授权：确认在 KSU / Magisk 里已给本应用放行，再点这里重试",
+                        ok ? getString(R.string.root_available) : getString(R.string.root_failed),
                         Toast.LENGTH_LONG).show();
             });
         }).start();
@@ -151,7 +150,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             } catch (Exception ignored) {
-                Toast.makeText(this, "打不开电池设置", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.toast_no_battery_settings, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -159,7 +158,7 @@ public class MainActivity extends AppCompatActivity {
     private void renderStatus() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         long last = sp.getLong(K_LAST, 0L);
-        tvLastTime.setText(last == 0 ? "—"
+        tvLastTime.setText(last == 0 ? getString(R.string.placeholder_dash)
                 : DateFormat.format("MM-dd HH:mm", new Date(last)));
 
         tvTotal.setText(String.valueOf(Db.get(this).resetCount()));
@@ -167,22 +166,20 @@ public class MainActivity extends AppCompatActivity {
         boolean auto = sp.getBoolean(K_AUTO_RESET, true);
         boolean acc = accessibilityEnabled();
         if (!auto) {
-            tvAutoState.setText("已关闭");
+            tvAutoState.setText(R.string.auto_state_off);
             tvAutoState.setTextColor(getColor(R.color.state_warn));
-            tvAutoHint.setText("自动复位已关闭，需要手动按按钮");
+            tvAutoHint.setText(R.string.auto_hint_off);
         } else if (!acc) {
-            tvAutoState.setText("未就绪");
+            tvAutoState.setText(R.string.auto_state_not_ready);
             tvAutoState.setTextColor(getColor(R.color.state_warn));
             // 装新版本会把无障碍授权冲掉，这是 Android 的行为，用户很容易误以为是功能坏了
-            tvAutoHint.setText("无障碍服务没开（更新安装包后需要重新开一次）："
-                    + "设置 → 无障碍 → 指纹复位器");
+            tvAutoHint.setText(R.string.auto_hint_no_accessibility);
         } else if (!sp.getBoolean("root_ok", false)) {
-            tvAutoState.setText("缺 Root");
+            tvAutoState.setText(R.string.auto_state_no_root);
             tvAutoState.setTextColor(getColor(R.color.state_warn));
-            tvAutoHint.setText("自动检测安全文件夹需要 Root：点下面「Root 权限」，"
-                    + "在系统弹窗里点「允许」");
+            tvAutoHint.setText(R.string.auto_hint_no_root);
         } else {
-            tvAutoState.setText("已开启");
+            tvAutoState.setText(R.string.auto_state_on);
             tvAutoState.setTextColor(getColor(R.color.state_ok));
             tvAutoHint.setText(R.string.auto_reset_desc);
         }
@@ -190,11 +187,11 @@ public class MainActivity extends AppCompatActivity {
                 auto && !acc ? android.view.View.VISIBLE : android.view.View.GONE);
 
         boolean rootOk = sp.getBoolean("root_ok", false);
-        tvRootState.setText(rootOk ? "已授权" : "点此申请");
+        tvRootState.setText(rootOk ? R.string.root_granted : R.string.root_request);
         tvRootState.setTextColor(getColor(rootOk ? R.color.state_ok : R.color.state_warn));
 
         boolean white = batteryWhitelisted();
-        tvBatteryState.setText(white ? "不受限制" : "受限制 · 点此设置");
+        tvBatteryState.setText(white ? R.string.battery_unrestricted : R.string.battery_restricted);
         tvBatteryState.setTextColor(getColor(white ? R.color.state_ok : R.color.state_warn));
 
         adapter.submit(Db.get(this).recent(5));
@@ -210,14 +207,14 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         signal = new CancellationSignal();
-        tvResult.setText("等待指纹…");
+        tvResult.setText(R.string.verifying);
 
         BiometricPrompt prompt = new BiometricPrompt.Builder(this)
-                .setTitle("验证指纹")
-                .setSubtitle("请按一次已录入的指纹")
-                .setDescription("让系统（主用户）重新确认一次指纹，复位指纹模板集合")
-                .setNegativeButton("取消", getMainExecutor(), (d, w) ->
-                        tvResult.setText("已取消"))
+                .setTitle(getString(R.string.biometric_title))
+                .setSubtitle(getString(R.string.biometric_subtitle))
+                .setDescription(getString(R.string.biometric_description))
+                .setNegativeButton(getString(R.string.action_cancel), getMainExecutor(), (d, w) ->
+                        tvResult.setText(R.string.cancelled))
                 .build();
 
         prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
@@ -228,20 +225,20 @@ public class MainActivity extends AppCompatActivity {
                         .putInt(K_COUNT, sp.getInt(K_COUNT, 0) + 1)
                         .putLong(K_LAST, System.currentTimeMillis())
                         .apply();
-                Db.get(MainActivity.this).log("reset", "手动", true);
-                tvResult.setText("✅ 指纹复位成功");
-                Toast.makeText(MainActivity.this, "指纹复位成功", Toast.LENGTH_SHORT).show();
+                Db.get(MainActivity.this).log(Db.KIND_RESET, Db.TRIGGER_MANUAL, true);
+                tvResult.setText(R.string.reset_ok);
+                Toast.makeText(MainActivity.this, R.string.toast_reset_ok, Toast.LENGTH_SHORT).show();
                 renderStatus();
             }
 
             @Override
             public void onAuthenticationError(int errorCode, CharSequence errString) {
-                tvResult.setText("失败/取消：" + errorCode + " " + errString);
+                tvResult.setText(getString(R.string.auth_error_format, errorCode, errString));
             }
 
             @Override
             public void onAuthenticationFailed() {
-                tvResult.setText("指纹不匹配，请重试");
+                tvResult.setText(R.string.fingerprint_mismatch);
             }
         });
     }

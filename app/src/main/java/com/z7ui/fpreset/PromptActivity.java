@@ -44,9 +44,9 @@ public class PromptActivity extends Activity {
         signal = new CancellationSignal();
 
         BiometricPrompt prompt = new BiometricPrompt.Builder(this)
-                .setTitle("验证指纹")
-                .setSubtitle("让系统重新确认主用户指纹")
-                .setNegativeButton("取消", getMainExecutor(), (d, w) -> finishQuietly())
+                .setTitle(getString(R.string.biometric_title))
+                .setSubtitle(getString(R.string.biometric_subtitle_auto))
+                .setNegativeButton(getString(R.string.action_cancel), getMainExecutor(), (d, w) -> finishQuietly())
                 .build();
 
         prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
@@ -74,7 +74,7 @@ public class PromptActivity extends Activity {
                 .putInt(MainActivity.K_COUNT, sp.getInt(MainActivity.K_COUNT, 0) + 1)
                 .putLong(MainActivity.K_LAST, System.currentTimeMillis())
                 .apply();
-        Db.get(this).log("reset", "自动", true);
+        Db.get(this).log(Db.KIND_RESET, Db.TRIGGER_AUTO, true);
         finishQuietly();
     }
 

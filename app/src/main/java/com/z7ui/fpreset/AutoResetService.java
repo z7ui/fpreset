@@ -158,7 +158,7 @@ public class AutoResetService extends AccessibilityService {
                     .putLong(K_PENDING, now).apply();
             RootDaemon.setNeedActivity(this, true);
             Log.d(TAG, "sf fingerprint auth detected -> pending reset (acc=" + acc + ")");
-            Db.get(this).log("sf_open", "指纹", true);
+            Db.get(this).log(Db.KIND_SF_OPEN, Db.TRIGGER_FINGERPRINT, true);
         } else if (acc < lastSfAccept) {
             lastSfAccept = acc;
             sp.edit().putInt(K_LAST_ACCEPT, acc).apply();
@@ -215,7 +215,7 @@ public class AutoResetService extends AccessibilityService {
     }
 
     private void triggerReset() {
-        Db.get(this).log("sf_leave", "自动", true);
+        Db.get(this).log(Db.KIND_SF_LEAVE, Db.TRIGGER_AUTO, true);
         Intent i = new Intent(this, PromptActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
