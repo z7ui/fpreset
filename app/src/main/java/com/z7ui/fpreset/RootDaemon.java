@@ -20,6 +20,7 @@ public final class RootDaemon {
 
     private static final String TAG = "FpRootDaemon";
     private static final String STATE_NAME = "fp_state.txt";
+    private static final String SCREEN_NAME = "fp_screen.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
 
     private static Process proc;
@@ -30,6 +31,18 @@ public final class RootDaemon {
 
     private static File stateFile(Context ctx) {
         return new File(ctx.getCacheDir(), STATE_NAME);
+    }
+
+    private static File screenFile(Context ctx) {
+        return new File(ctx.getCacheDir(), SCREEN_NAME);
+    }
+
+    /** 记录屏幕状态：亮屏 2 秒一次，灭屏 20 秒一次，避免破坏深度睡眠。 */
+    public static void setScreenOn(Context ctx, boolean on) {
+        try (FileOutputStream fos = new FileOutputStream(screenFile(ctx))) {
+            fos.write((on ? "1" : "0").getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
     }
 
     public static synchronized boolean ensureRunning(Context ctx) {
@@ -44,9 +57,15 @@ public final class RootDaemon {
             File cache = ctx.getCacheDir();
             File script = new File(cache, SCRIPT_NAME);
             File state = stateFile(ctx);
+            File screen = screenFile(ctx);
             String body =
                     "STATE='" + state.getAbsolutePath() + "'\n"
+                    + "SCREEN='" + screen.getAbsolutePath() + "'\n"
                     + "while true; do\n"
+                    + "  if [ \"$(cat \"$SCREEN\" 2>/dev/null)\" = \"0\" ]; then\n"
+                    + "    sleep 20\n"
+                    + "    continue\n"
+                    + "  fi\n"
                     + "  L=$(dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
                     + "  printf '%s\\n' \"$L\" > \"$STATE\"\n"
                     + "  sleep 2\n"

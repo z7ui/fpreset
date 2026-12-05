@@ -1,7 +1,10 @@
 package com.z7ui.fpreset;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.os.Handler;
@@ -35,10 +38,12 @@ public class AutoResetService extends AccessibilityService {
             Pattern.compile("ActivityRecord\\{[^}]*?\\s(u\\d+)\\s+([\\w.]+)/");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private BroadcastReceiver screenReceiver;
     private String homePkg = "com.sec.android.app.launcher";
     private String lastPkg;
     private long lastTriggerAt = 0L;
     private long lastPoll = 0L;
+    private long lastHeartbeat = 0L;
     private int lastSfAccept = -1;
 
     private final Runnable loop = new Runnable() {
@@ -59,12 +64,38 @@ public class AutoResetService extends AccessibilityService {
             homePkg = ri.activityInfo.packageName;
         }
         Log.d(TAG, "service connected, home=" + homePkg);
+        registerScreenReceiver();
         handler.post(loop);
+    }
+
+    private void registerScreenReceiver() {
+        try {
+            RootDaemon.setScreenOn(this, screenOn());
+            screenReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    boolean on = Intent.ACTION_SCREEN_ON.equals(intent.getAction());
+                    RootDaemon.setScreenOn(AutoResetService.this, on);
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            registerReceiver(screenReceiver, f);
+        } catch (Exception e) {
+            Log.e(TAG, "register screen receiver failed: " + e);
+        }
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(loop);
+        if (screenReceiver != null) {
+            try {
+                unregisterReceiver(screenReceiver);
+            } catch (Exception ignored) {
+            }
+        }
         super.onDestroy();
     }
 
@@ -99,6 +130,10 @@ public class AutoResetService extends AccessibilityService {
             return;
         }
 
+        if (now - lastHeartbeat > 60_000L) {
+            lastHeartbeat = now;
+            Log.d(TAG, "poll ok, sf accept=" + acc);
+        }
         if (lastSfAccept < 0) {
             boolean sameBoot = sp.getString(K_BOOT_ID, "").equals(bootMarker());
             int saved = sp.getInt(K_LAST_ACCEPT, -1);
