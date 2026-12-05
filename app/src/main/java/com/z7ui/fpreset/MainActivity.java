@@ -108,7 +108,23 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void setupLanguageButton() {
+        // 点一下：中 ↔ EN 直接切换；长按：选「跟随系统 / 中文 / English」
         findViewById(R.id.btn_language).setOnClickListener(v -> {
+            LocaleListCompat current = AppCompatDelegate.getApplicationLocales();
+            boolean zh = current.isEmpty()
+                    ? "zh".equals(getResources().getConfiguration().getLocales().get(0).getLanguage())
+                    : current.get(0) != null && current.get(0).getLanguage().startsWith("zh");
+            AppCompatDelegate.setApplicationLocales(
+                    LocaleListCompat.forLanguageTags(zh ? "en" : "zh-CN"));
+        });
+        findViewById(R.id.btn_language).setOnLongClickListener(v -> {
+            showLanguageDialog();
+            return true;
+        });
+    }
+
+    private void showLanguageDialog() {
+        {
             LocaleListCompat current = AppCompatDelegate.getApplicationLocales();
             int selected = 0;
             if (!current.isEmpty() && current.get(0) != null) {
@@ -136,7 +152,7 @@ public class MainActivity extends AppCompatActivity {
                         AppCompatDelegate.setApplicationLocales(locales);
                     })
                     .show();
-        });
+        }
     }
 
     private void requestRoot() {

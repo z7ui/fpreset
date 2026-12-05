@@ -116,4 +116,5 @@
     <string name="language_value_en">English</string>
     <string name="lang_short_zh">中</string>
     <string name="lang_short_en">EN</string>
+    <string name="lang_toggle">中/EN</string>
 </resources>
