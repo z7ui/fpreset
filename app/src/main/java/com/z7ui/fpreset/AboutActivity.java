@@ -76,6 +76,12 @@ public class AboutActivity extends AppCompatActivity {
 
     private TextView tvRecordsState;
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshRecords();
+    }
+
     private void setupDevice() {
         TextView tv = findViewById(R.id.tv_device_state);
         String brand = android.os.Build.MANUFACTURER;
@@ -111,12 +117,6 @@ public class AboutActivity extends AppCompatActivity {
         if (tvRecordsState != null) {
             tvRecordsState.setText(getString(R.string.records_count_format, Db.get(this).count()));
         }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        refreshRecords();
     }
 
     private void setupPerms() {

@@ -111,4 +111,14 @@
     <string name="trigger_auto">自动</string>
     <string name="trigger_fingerprint">指纹</string>
     <string name="trigger_system">系统</string>
+    <string name="language_title">语言 / Language</string>
+    <string name="language_dialog_title">选择语言 / Choose language</string>
+    <string name="lang_system">跟随系统</string>
+    <string name="lang_zh">中文</string>
+    <string name="lang_en">English</string>
+    <string name="language_value_system">跟随系统</string>
+    <string name="language_value_zh">中文</string>
+    <string name="language_value_en">English</string>
+    <string name="lang_short_zh">中</string>
+    <string name="lang_short_en">EN</string>
 </resources>

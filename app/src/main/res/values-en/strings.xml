@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fingerprint Reset</string>
+    <string name="tile_label">FP Reset</string>
+    <string name="accessibility_desc">Detects when you leave Secure Folder and asks for a one-tap fingerprint reset. It does not read screen content and does not control other apps.</string>
+
+    <string name="header_sub">Samsung Galaxy only</string>
+    <string name="btn_verify">Reset with fingerprint</string>
+    <string name="auto_reset_title">Auto reset</string>
+    <string name="auto_reset_desc">After you enter Secure Folder with your fingerprint and come back, automatically ask for one fingerprint reset</string>
+    <string name="history_title">Reset history</string>
+    <string name="history_empty">No records yet</string>
+    <string name="history_all">All</string>
+
+    <string name="info_body">After entering Secure Folder with your fingerprint, Alipay and Galaxy Securities may wrongly report “fingerprint information has changed”.\n\nOne tap on the fingerprint resets the template set so the banking apps work again.</string>
+    <string name="about">About</string>
+    <string name="about_title">About</string>
+    <string name="version_fmt">v%1$s · build %2$d</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_latest">Up to date</string>
+    <string name="update_new">New version %1$s</string>
+    <string name="link_blog">Author blog</string>
+    <string name="link_repo">Source code</string>
+    <string name="link_more">More apps</string>
+    <string name="crash_title">Crash log</string>
+    <string name="crash_none">No crashes recorded</string>
+
+    <string name="label_last_reset">Last reset</string>
+    <string name="label_total_count">Total</string>
+    <string name="label_auto_mode">Auto mode</string>
+    <string name="info_title">What it does</string>
+    <string name="btn_enable_accessibility">Enable accessibility (needed for auto reset)</string>
+    <string name="label_battery">Battery optimization</string>
+    <string name="label_root">Root access (detect Secure Folder fingerprint)</string>
+    <string name="placeholder_dash">—</string>
+
+    <string name="auto_state_off">Off</string>
+    <string name="auto_hint_off">Auto reset is off. Use the button to reset manually.</string>
+    <string name="auto_state_not_ready">Not ready</string>
+    <string name="auto_hint_no_accessibility">Accessibility service is off (re-enable it after updating the app): Settings → Accessibility → Fingerprint Reset</string>
+    <string name="auto_state_no_root">No root</string>
+    <string name="auto_hint_no_root">Root is required to detect Secure Folder. Tap “Root access” below and choose “Allow” in the system prompt.</string>
+    <string name="auto_state_on">On</string>
+
+    <string name="root_granted">Granted</string>
+    <string name="root_request">Tap to request</string>
+    <string name="root_checking_update">Re-checking Root…</string>
+    <string name="root_checking_new">Requesting Root… tap “Allow” in the system prompt</string>
+    <string name="root_available">Root granted</string>
+    <string name="root_failed">No permission: make sure this app is allowed in KSU / Magisk, then try again</string>
+
+    <string name="battery_unrestricted">Unrestricted</string>
+    <string name="battery_restricted">Restricted · tap to change</string>
+
+    <string name="device_not_supported_note">Note: this tool relies on Samsung fingerprint HAL and may not work on this device</string>
+    <string name="toast_no_accessibility_settings">Cannot open accessibility settings</string>
+    <string name="toast_no_battery_settings">Cannot open battery settings</string>
+
+    <string name="biometric_title">Verify fingerprint</string>
+    <string name="biometric_subtitle">Touch the sensor with an enrolled finger</string>
+    <string name="biometric_subtitle_auto">Let the system confirm the main user fingerprint</string>
+    <string name="biometric_description">Asks the system (main user) to confirm your fingerprint once and resets the fingerprint template set</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="verifying">Waiting for fingerprint…</string>
+    <string name="cancelled">Cancelled</string>
+    <string name="reset_ok">✅ Fingerprint reset</string>
+    <string name="toast_reset_ok">Fingerprint reset</string>
+    <string name="auth_error_format">Failed/cancelled: %1$d %2$s</string>
+    <string name="fingerprint_mismatch">Fingerprint not recognized, try again</string>
+
+    <string name="about_check_update">Check for updates</string>
+    <string name="about_device">Supported device</string>
+    <string name="about_clear_records">Clear reset history</string>
+    <string name="about_permissions">Permissions</string>
+    <string name="author_format">Author: %1$s</string>
+    <string name="records_count_format">%1$d records</string>
+    <string name="action_close">Close</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_confirm_clear">Clear</string>
+    <string name="action_ok">OK</string>
+    <string name="action_later">Later</string>
+    <string name="action_download">Download</string>
+
+    <string name="crash_hint">The app crashed last time. Tap to view.</string>
+    <string name="clear_records_title">Clear reset history</string>
+    <string name="clear_records_message">This deletes all reset records and Secure Folder events. Continue?</string>
+    <string name="toast_cleared">Cleared</string>
+
+    <string name="device_dialog_title">Supported device</string>
+    <string name="device_dialog_message">Intended for Samsung Galaxy phones (One UI with Secure Folder).\n\nWhy: after you enter Secure Folder with your fingerprint, Samsung fingerprint HAL switches the template set reported to IFAA, so apps such as Alipay or Galaxy Securities wrongly report “fingerprint information has changed”. This tool confirms your main-user fingerprint once to reset the template set.\n\nOther brands do not have this Samsung HAL + IFAA combination, so the tool will not work there.</string>
+
+    <string name="permissions_title">Permissions</string>
+    <string name="permissions_message">Biometrics: one fingerprint verification to perform the reset; fingerprint data is never read.\n\nRoot: optional. Runs one read-only command (dumpsys fingerprint) to detect whether you entered Secure Folder with your fingerprint. No system data is modified.\n\nAccessibility service: only detects entering/leaving Secure Folder; it does not read screen content and does not control other apps.\n\nNetwork: only used for “Check for updates”; nothing is uploaded.\n\nNo storage, contacts, SMS, camera, location or usage access permissions.</string>
+
+    <string name="toast_latest">You have the latest version</string>
+    <string name="toast_no_browser">No browser available</string>
+    <string name="update_dialog_title">New version %1$s</string>
+    <string name="update_current_format">Current v%1$s, latest %2$s</string>
+
+    <string name="record_reset_format">Fingerprint reset · %1$s</string>
+    <string name="record_reset_failed_format">Fingerprint reset · %1$s (failed)</string>
+    <string name="record_sf_open">Entered Secure Folder</string>
+    <string name="record_sf_leave">Left Secure Folder</string>
+    <string name="trigger_manual">manual</string>
+    <string name="trigger_auto">auto</string>
+    <string name="trigger_fingerprint">fingerprint</string>
+    <string name="trigger_system">system</string>
+
+    <string name="language_title">Language</string>
+    <string name="language_dialog_title">Choose language</string>
+    <string name="lang_system">Follow system</string>
+    <string name="lang_zh">中文</string>
+    <string name="lang_en">English</string>
+    <string name="language_value_system">System</string>
+    <string name="language_value_zh">中文</string>
+    <string name="language_value_en">English</string>
+    <string name="lang_short_zh">中</string>
+    <string name="lang_short_en">EN</string>
+</resources>

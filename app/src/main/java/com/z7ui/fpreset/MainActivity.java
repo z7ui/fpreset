@@ -10,7 +10,10 @@ import android.text.format.DateFormat;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.os.LocaleListCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -88,6 +91,8 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.row_about).setOnClickListener(v ->
                 startActivity(new Intent(this, AboutActivity.class)));
 
+        setupLanguageButton();
+
         adapter = new EventAdapter();
         RecyclerView rv = findViewById(R.id.rv_events);
         rv.setLayoutManager(new LinearLayoutManager(this));
@@ -100,6 +105,31 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         renderStatus();
+    }
+
+    private void setupLanguageButton() {
+        findViewById(R.id.btn_language).setOnClickListener(v -> {
+            String[] items = {
+                    getString(R.string.lang_system),
+                    getString(R.string.lang_zh),
+                    getString(R.string.lang_en)
+            };
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.language_dialog_title)
+                    .setItems(items, (d, which) -> {
+                        LocaleListCompat locales;
+                        if (which == 0) {
+                            locales = LocaleListCompat.getEmptyLocaleList();
+                        } else if (which == 1) {
+                            locales = LocaleListCompat.forLanguageTags("zh-CN");
+                        } else {
+                            locales = LocaleListCompat.forLanguageTags("en");
+                        }
+                        // AppCompat 保存选择并自动重建界面
+                        AppCompatDelegate.setApplicationLocales(locales);
+                    })
+                    .show();
+        });
     }
 
     private void requestRoot() {
