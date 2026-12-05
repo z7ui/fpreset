@@ -22,8 +22,8 @@ android {
         applicationId = "com.z7ui.fpreset"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.4"
+        versionCode = 8
+        versionName = "1.0.5"
     }
 
     signingConfigs {

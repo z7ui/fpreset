@@ -5,43 +5,66 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
  * root 侧常驻循环：su 只启动一次，每 2 秒把「安全文件夹(user 150)指纹计数」写进
- * 应用私有目录下的状态文件；App 每 2 秒读一次文件即可（读一个几十字节文件几乎无成本）。
+ * 应用私有目录下的状态文件；App 每 2 秒读一次文件（几乎零成本）。
  *
- * 为什么不用 stdin/stdout 通信：KernelSU 的 su 会关闭子进程 stdin，read 循环会立刻 EOF。
- * 走状态文件的方式对 su 实现没有特殊要求，Magisk / KernelSU / APatch 都适用。
+ * 关键约束：
+ * 1) 旧版本残留的 daemon 不会随 App 卸载/更新而死，所以启动前先 pkill 掉所有同名脚本，
+ *    保证全局只有一个实例（否则每多一个实例就多一份 dumpsys 开销）。
+ * 2) 灭屏时不跑 dumpsys（避免破坏待机），只 sleep 20 秒。
+ * 3) 「待复位」期间才额外采集前台 Activity，避免长时间停留在安全文件夹里时反复 fork su。
  */
 public final class RootDaemon {
 
     private static final String TAG = "FpRootDaemon";
     private static final String STATE_NAME = "fp_state.txt";
     private static final String SCREEN_NAME = "fp_screen.txt";
+    private static final String NEED_ACT_NAME = "fp_need_act.txt";
+    private static final String ACT_NAME = "fp_activity.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
 
     private static Process proc;
-    private static long startedAt = 0L;
 
     private RootDaemon() {
     }
 
-    private static File stateFile(Context ctx) {
-        return new File(ctx.getCacheDir(), STATE_NAME);
+    private static File file(Context ctx, String name) {
+        return new File(ctx.getCacheDir(), name);
     }
 
-    private static File screenFile(Context ctx) {
-        return new File(ctx.getCacheDir(), SCREEN_NAME);
-    }
-
-    /** 记录屏幕状态：亮屏 2 秒一次，灭屏 20 秒一次，避免破坏深度睡眠。 */
     public static void setScreenOn(Context ctx, boolean on) {
-        try (FileOutputStream fos = new FileOutputStream(screenFile(ctx))) {
-            fos.write((on ? "1" : "0").getBytes(StandardCharsets.UTF_8));
+        write(file(ctx, SCREEN_NAME), on ? "1" : "0");
+    }
+
+    /** 待复位期间让 daemon 额外采集前台 Activity。 */
+    public static void setNeedActivity(Context ctx, boolean need) {
+        write(file(ctx, NEED_ACT_NAME), need ? "1" : "0");
+    }
+
+    private static void write(File f, String s) {
+        try (FileOutputStream fos = new FileOutputStream(f)) {
+            fos.write(s.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
+        }
+    }
+
+    private static String readLine(File f, long maxAgeMs) {
+        long age = System.currentTimeMillis() - f.lastModified();
+        if (!f.exists() || age > maxAgeMs) {
+            return "";
+        }
+        try (BufferedReader r = new BufferedReader(
+                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String line = r.readLine();
+            return line == null ? "" : line.trim();
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -56,11 +79,19 @@ public final class RootDaemon {
             }
             File cache = ctx.getCacheDir();
             File script = new File(cache, SCRIPT_NAME);
-            File state = stateFile(ctx);
-            File screen = screenFile(ctx);
+            File state = file(ctx, STATE_NAME);
+            File screen = file(ctx, SCREEN_NAME);
+            File needAct = file(ctx, NEED_ACT_NAME);
+            File act = file(ctx, ACT_NAME);
+            File pid = file(ctx, "fp_daemon.pid");
+
             String body =
                     "STATE='" + state.getAbsolutePath() + "'\n"
                     + "SCREEN='" + screen.getAbsolutePath() + "'\n"
+                    + "NEED='" + needAct.getAbsolutePath() + "'\n"
+                    + "ACT='" + act.getAbsolutePath() + "'\n"
+                    + "PID='" + pid.getAbsolutePath() + "'\n"
+                    + "echo $$ > \"$PID\"\n"
                     + "while true; do\n"
                     + "  if [ \"$(cat \"$SCREEN\" 2>/dev/null)\" = \"0\" ]; then\n"
                     + "    sleep 20\n"
@@ -68,6 +99,10 @@ public final class RootDaemon {
                     + "  fi\n"
                     + "  L=$(dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
                     + "  printf '%s\\n' \"$L\" > \"$STATE\"\n"
+                    + "  if [ \"$(cat \"$NEED\" 2>/dev/null)\" = \"1\" ]; then\n"
+                    + "    A=$(dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
+                    + "    printf '%s\\n' \"$A\" > \"$ACT\"\n"
+                    + "  fi\n"
                     + "  sleep 2\n"
                     + "done\n";
             try (FileOutputStream fos = new FileOutputStream(script)) {
@@ -75,6 +110,15 @@ public final class RootDaemon {
             }
             script.setReadable(true, false);
             script.setExecutable(true, false);
+            if (!screen.exists()) {
+                write(file(ctx, SCREEN_NAME), "1");
+            }
+            if (!needAct.exists()) {
+                write(file(ctx, NEED_ACT_NAME), "0");
+            }
+
+            // 先清掉所有历史实例（更新安装后旧 root 进程不会自动退出）
+            RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
 
             proc = new ProcessBuilder(su, "-c", "sh " + script.getAbsolutePath())
                     .redirectErrorStream(true)
@@ -90,7 +134,6 @@ public final class RootDaemon {
             });
             drain.setDaemon(true);
             drain.start();
-            startedAt = System.currentTimeMillis();
             Log.d(TAG, "root daemon started via " + su);
             return true;
         } catch (Exception e) {
@@ -101,7 +144,7 @@ public final class RootDaemon {
 
     /** 读状态文件里 user150 的 accept 计数；-1 表示暂时读不到。 */
     public static int readSfAccept(Context ctx) {
-        File f = stateFile(ctx);
+        File f = file(ctx, STATE_NAME);
         long age = System.currentTimeMillis() - f.lastModified();
         if (!f.exists()) {
             Log.d(TAG, "state file missing: " + f.getAbsolutePath());
@@ -112,7 +155,7 @@ public final class RootDaemon {
             return -1;
         }
         try (BufferedReader r = new BufferedReader(
-                new java.io.InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8))) {
+                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
             String line = r.readLine();
             if (line == null) {
                 return -1;
@@ -128,7 +171,13 @@ public final class RootDaemon {
         }
     }
 
-    public static synchronized void stop() {
+    /** 读 daemon 采集到的前台 Activity 行；空串表示暂时没有。 */
+    public static String readTopActivity(Context ctx) {
+        return readLine(file(ctx, ACT_NAME), 6_000L);
+    }
+
+    public static synchronized void stop(Context ctx) {
+        setNeedActivity(ctx, false);
         if (proc != null) {
             proc.destroy();
             proc = null;

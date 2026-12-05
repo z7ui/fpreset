@@ -96,6 +96,7 @@ public class AutoResetService extends AccessibilityService {
             } catch (Exception ignored) {
             }
         }
+        RootDaemon.stop(this);
         super.onDestroy();
     }
 
@@ -112,6 +113,10 @@ public class AutoResetService extends AccessibilityService {
     /** 读 daemon 写出的指纹计数，判断安全文件夹是否刚被指纹认证过。 */
     private void pollRootFingerprint() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!sp.getBoolean(MainActivity.K_AUTO_RESET, true)) {
+            RootDaemon.stop(this);
+            return;   // 自动复位关闭时完全不轮询
+        }
         if (!sp.getBoolean("root_ok", false)) {
             return;   // 等用户在界面上授权过 root 再启用
         }
@@ -125,6 +130,7 @@ public class AutoResetService extends AccessibilityService {
         lastPoll = now;
 
         RootDaemon.ensureRunning(this);
+        RootDaemon.setScreenOn(this, screenOn());
         int acc = RootDaemon.readSfAccept(this);
         if (acc < 0) {
             return;
@@ -150,6 +156,7 @@ public class AutoResetService extends AccessibilityService {
             lastSfAccept = acc;
             sp.edit().putInt(K_LAST_ACCEPT, acc).putString(K_BOOT_ID, bootMarker())
                     .putLong(K_PENDING, now).apply();
+            RootDaemon.setNeedActivity(this, true);
             Log.d(TAG, "sf fingerprint auth detected -> pending reset (acc=" + acc + ")");
             Db.get(this).log("sf_open", "指纹", true);
         } else if (acc < lastSfAccept) {
@@ -167,18 +174,24 @@ public class AutoResetService extends AccessibilityService {
             return;
         }
         if (!sp.getBoolean(MainActivity.K_AUTO_RESET, true)) {
+            RootDaemon.setNeedActivity(this, false);
             return;
         }
         long now = System.currentTimeMillis();
         if (now - pending > WINDOW_MS) {
             sp.edit().remove(K_PENDING).apply();
+            RootDaemon.setNeedActivity(this, false);
             return;
         }
         if (now - lastTriggerAt < 20_000L) {
             return;
         }
 
-        String out = RootShell.exec("dumpsys activity activities | grep -m1 ResumedActivity", 2500);
+        String out = RootDaemon.readTopActivity(this);
+        if (out.isEmpty()) {
+            // daemon 还没写出来时，退回一次性 su（次数很少）
+            out = RootShell.exec("dumpsys activity activities | grep -m1 ResumedActivity", 2500);
+        }
         if (out.isEmpty()) {
             return;
         }
@@ -195,6 +208,7 @@ public class AutoResetService extends AccessibilityService {
             return;   // 已经是我们自己的复位页
         }
         sp.edit().remove(K_PENDING).apply();
+        RootDaemon.setNeedActivity(this, false);
         lastTriggerAt = now;
         Log.d(TAG, "left secure folder (fg=" + user + " " + pkg + ") -> trigger reset");
         triggerReset();
@@ -250,6 +264,7 @@ public class AutoResetService extends AccessibilityService {
         }
         lastTriggerAt = System.currentTimeMillis();
         sp.edit().remove(K_PENDING).apply();
+        RootDaemon.setNeedActivity(this, false);
         Log.d(TAG, "home + pending -> trigger reset");
         triggerReset();
     }
