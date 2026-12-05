@@ -85,6 +85,23 @@ public final class RootShell {
         return "";
     }
 
+    /** 已探测到的 su 路径（未探测/不可用时为空），供常驻 shell 复用。 */
+    public static synchronized String suPath() {
+        if (working != null) {
+            return working;
+        }
+        for (String su : SU_CANDIDATES) {
+            String out = run(su, "id", 4000);
+            if (!out.isEmpty() && out.contains("uid=0")) {
+                working = su;
+                failCount = 0;
+                Log.d(TAG, "using su path: " + su);
+                return su;
+            }
+        }
+        return "";
+    }
+
     private static String run(String su, String cmd, long timeoutMs) {
         Process p = null;
         try {

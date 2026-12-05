@@ -14,10 +14,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 无障碍服务：唯一常驻组件。做两件事：
- * 1) 用 root 读 dumpsys fingerprint，检测「安全文件夹用指纹认证过」→ 写待复位标记；
- * 2) 检测回到桌面 → 立刻弹透明指纹复位框。
- * 不需要前台服务，因此没有常驻通知。
+ * 无障碍服务：唯一常驻组件（无需前台通知）。
+ *
+ * 1) root 侧常驻循环每 2 秒把「安全文件夹(user 150)指纹认证计数」写进私有状态文件，
+ *    这里每 2 秒读一次文件（几乎零成本），计数增加 = 刚用指纹进过安全文件夹 → 写待复位标记；
+ * 2) 有标记时，每 2 秒用一次 root 命令查「当前前台是否已离开安全文件夹」，
+ *    一离开就弹透明指纹复位页。这样上滑回桌面、返回手势退出、直接切 App、三大金刚都覆盖。
  */
 public class AutoResetService extends AccessibilityService {
 
@@ -25,25 +27,25 @@ public class AutoResetService extends AccessibilityService {
     private static final String PREFS = "fpreset_prefs";
     public static final String K_PENDING = "sf_pending_at";
     private static final long WINDOW_MS = 30 * 60 * 1000L;
-    /** 轮询 dumpsys 的间隔：5 秒，别太频繁（每轮都要 fork 一次 su）。 */
-    private static final long POLL_MS = 5_000L;
+    private static final long POLL_MS = 2_000L;
     private static final String K_LAST_ACCEPT = "last_sf_accept";
     private static final String K_BOOT_ID = "boot_marker";
-    private static final Pattern P_SF_ACCEPT =
-            Pattern.compile("\"id\":150[^}]*?\"accept\":(\\d+)");
+
+    private static final Pattern P_TOP_ACTIVITY =
+            Pattern.compile("ActivityRecord\\{[^}]*?\\s(u\\d+)\\s+([\\w.]+)/");
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String homePkg = "com.sec.android.app.launcher";
     private String lastPkg;
     private long lastTriggerAt = 0L;
-    private long lastRootPoll = 0L;
+    private long lastPoll = 0L;
     private int lastSfAccept = -1;
-    private long lastFormatWarn = 0L;
 
     private final Runnable loop = new Runnable() {
         @Override
         public void run() {
             pollRootFingerprint();
+            pollLeftSecureFolder();
             handler.postDelayed(this, POLL_MS);
         }
     };
@@ -66,10 +68,9 @@ public class AutoResetService extends AccessibilityService {
         super.onDestroy();
     }
 
-    /** 用开机时长拼一个标记，用来判断计数是否跨了重启。 */
     private String bootMarker() {
-        long up = android.os.SystemClock.elapsedRealtime() / 60000L;  // 分钟
-        return String.valueOf(up / 60L);  // 小时粒度，够用
+        long up = android.os.SystemClock.elapsedRealtime() / 60000L;
+        return String.valueOf(up / 60L);
     }
 
     private boolean screenOn() {
@@ -77,47 +78,27 @@ public class AutoResetService extends AccessibilityService {
         return pm != null && pm.isInteractive();
     }
 
+    /** 读 daemon 写出的指纹计数，判断安全文件夹是否刚被指纹认证过。 */
     private void pollRootFingerprint() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        boolean rootOk = sp.getBoolean("root_ok", false);
-        long now = System.currentTimeMillis();
-
-        if (!rootOk) {
-            // 后台不主动跑 su：KSU/Magisk 会把未授权的 su 调用变成一次授权弹窗，
-            // 每 30 秒弹一次很打扰，而且超时后还会触发冷却、把「有 root」误判成「没 root」。
-            // 等用户在界面上点过「Root 权限」、root_ok 置 true 之后，这里自然恢复正常。
-            return;
+        if (!sp.getBoolean("root_ok", false)) {
+            return;   // 等用户在界面上授权过 root 再启用
         }
-
         if (!screenOn()) {
             return;
         }
-        if (now - lastRootPoll < 2000L) {
+        long now = System.currentTimeMillis();
+        if (now - lastPoll < 1500L) {
             return;
         }
-        lastRootPoll = now;
+        lastPoll = now;
 
-        String out = RootShell.exec("dumpsys fingerprint", 3000);
-        if (out.isEmpty()) {
+        RootDaemon.ensureRunning(this);
+        int acc = RootDaemon.readSfAccept(this);
+        if (acc < 0) {
             return;
         }
-        Matcher m = P_SF_ACCEPT.matcher(out);
-        if (!m.find()) {
-            // 正则没匹配：可能是 ROM 改了 dumpsys 格式，记一次便于排查
-            if (now - lastFormatWarn > 10 * 60_000L) {
-                lastFormatWarn = now;
-                Log.w(TAG, "dumpsys fingerprint 格式未匹配(id:150)，自动检测可能失效");
-            }
-            return;
-        }
-        int acc;
-        try {
-            acc = Integer.parseInt(m.group(1));
-        } catch (Exception e) {
-            return;
-        }
-        // 基线从 SharedPreferences 读，服务重启不会丢；
-        // 但系统重启后计数会归零，所以用开机标记区分，归零时只更新基线不触发。
+
         if (lastSfAccept < 0) {
             boolean sameBoot = sp.getString(K_BOOT_ID, "").equals(bootMarker());
             int saved = sp.getInt(K_LAST_ACCEPT, -1);
@@ -137,15 +118,69 @@ public class AutoResetService extends AccessibilityService {
             Log.d(TAG, "sf fingerprint auth detected -> pending reset (acc=" + acc + ")");
             Db.get(this).log("sf_open", "指纹", true);
         } else if (acc < lastSfAccept) {
-            // 计数倒退，多半是系统重启或 HAL 重置，只更新基线
             lastSfAccept = acc;
             sp.edit().putInt(K_LAST_ACCEPT, acc).apply();
             Log.d(TAG, "sf accept counter reset -> baseline " + acc);
-        } else {
-            lastSfAccept = acc;
         }
     }
 
+    /** 有待复位标记时，确认是否已经离开安全文件夹（前台不再是 u150）。 */
+    private void pollLeftSecureFolder() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long pending = sp.getLong(K_PENDING, 0L);
+        if (pending == 0L) {
+            return;
+        }
+        if (!sp.getBoolean(MainActivity.K_AUTO_RESET, true)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - pending > WINDOW_MS) {
+            sp.edit().remove(K_PENDING).apply();
+            return;
+        }
+        if (now - lastTriggerAt < 20_000L) {
+            return;
+        }
+
+        String out = RootShell.exec("dumpsys activity activities | grep -m1 ResumedActivity", 2500);
+        if (out.isEmpty()) {
+            return;
+        }
+        Matcher m = P_TOP_ACTIVITY.matcher(out);
+        if (!m.find()) {
+            return;
+        }
+        String user = m.group(1);
+        String pkg = m.group(2);
+        if ("u150".equals(user)) {
+            return;   // 还在安全文件夹里
+        }
+        if (pkg.equals(getPackageName())) {
+            return;   // 已经是我们自己的复位页
+        }
+        sp.edit().remove(K_PENDING).apply();
+        lastTriggerAt = now;
+        Log.d(TAG, "left secure folder (fg=" + user + " " + pkg + ") -> trigger reset");
+        triggerReset();
+    }
+
+    private void triggerReset() {
+        Db.get(this).log("sf_leave", "自动", true);
+        Intent i = new Intent(this, PromptActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Log.e(TAG, "startActivity failed: " + e);
+        }
+    }
+
+    /** 回桌面时即时触发（快速路径，省掉最多 2 秒等待）。 */
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -160,7 +195,6 @@ public class AutoResetService extends AccessibilityService {
             return;
         }
         lastPkg = pkg;
-
         if (!pkg.equals(homePkg)) {
             return;
         }
@@ -170,11 +204,10 @@ public class AutoResetService extends AccessibilityService {
             return;
         }
         long pending = sp.getLong(K_PENDING, 0L);
-        if (pending == 0L) {
-            return;
-        }
-        if (System.currentTimeMillis() - pending > WINDOW_MS) {
-            sp.edit().remove(K_PENDING).apply();
+        if (pending == 0L || System.currentTimeMillis() - pending > WINDOW_MS) {
+            if (pending != 0L) {
+                sp.edit().remove(K_PENDING).apply();
+            }
             return;
         }
         if (System.currentTimeMillis() - lastTriggerAt < 20_000L) {
@@ -182,20 +215,8 @@ public class AutoResetService extends AccessibilityService {
         }
         lastTriggerAt = System.currentTimeMillis();
         sp.edit().remove(K_PENDING).apply();
-
         Log.d(TAG, "home + pending -> trigger reset");
-        Db.get(this).log("sf_leave", "自动", true);
-        Intent i = new Intent(this, PromptActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_NO_ANIMATION
-                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-        try {
-            startActivity(i);
-        } catch (Exception e) {
-            Log.e(TAG, "startActivity failed: " + e);
-        }
+        triggerReset();
     }
 
     @Override
