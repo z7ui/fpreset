@@ -16,3 +16,4 @@ keystore/
 *.jks
 *.keystore
 keystore.properties
+output/
