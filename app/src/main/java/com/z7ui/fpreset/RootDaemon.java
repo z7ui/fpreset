@@ -68,9 +68,23 @@ public final class RootDaemon {
         }
     }
 
+    /** 状态文件是否在阈值内更新过（判断 daemon 真的还在跑，而不是 su 空壳）。 */
+    private static boolean stateFresh(Context ctx, long maxAgeMs) {
+        File f = file(ctx, STATE_NAME);
+        return f.exists() && System.currentTimeMillis() - f.lastModified() <= maxAgeMs;
+    }
+
     public static synchronized boolean ensureRunning(Context ctx) {
-        if (proc != null && proc.isAlive()) {
-            return true;
+        boolean alive = proc != null && proc.isAlive();
+        if (alive) {
+            // su 进程还活着不代表脚本还活着：脚本卡在 dumpsys 或已退出时，
+            // su 会一直挂着，只看 isAlive() 会永远等不到重启。
+            if (stateFresh(ctx, 15_000L)) {
+                return true;
+            }
+            Log.w(TAG, "daemon 还在但状态文件 15 秒没更新，判定卡住，重启");
+            proc.destroy();
+            proc = null;
         }
         try {
             String su = RootShell.suPath();
@@ -97,10 +111,11 @@ public final class RootDaemon {
                     + "    sleep 20\n"
                     + "    continue\n"
                     + "  fi\n"
-                    + "  L=$(dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
+                    // timeout 防止 dumpsys 卡死把整个循环钉住（toybox 自带 timeout）
+                    + "  L=$(timeout 3 dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
                     + "  printf '%s\\n' \"$L\" > \"$STATE\"\n"
                     + "  if [ \"$(cat \"$NEED\" 2>/dev/null)\" = \"1\" ]; then\n"
-                    + "    A=$(dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
+                    + "    A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
                     + "    printf '%s\\n' \"$A\" > \"$ACT\"\n"
                     + "  fi\n"
                     + "  sleep 2\n"
@@ -178,9 +193,14 @@ public final class RootDaemon {
 
     public static synchronized void stop(Context ctx) {
         setNeedActivity(ctx, false);
-        if (proc != null) {
-            proc.destroy();
-            proc = null;
+        if (proc == null) {
+            // 已经停过，不重复 pkill（否则关掉自动复位后每 2 秒 fork 一次 su）
+            return;
         }
+        proc.destroy();
+        proc = null;
+        // proc.destroy() 只杀 su 客户端，root 侧的 sh 循环可能还挂着，必须显式清掉
+        RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
+        Log.d(TAG, "daemon stopped");
     }
 }
