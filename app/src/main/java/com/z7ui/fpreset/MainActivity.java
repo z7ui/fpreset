@@ -109,11 +109,18 @@ public class MainActivity extends AppCompatActivity {
 
     private void setupLanguageButton() {
         findViewById(R.id.btn_language).setOnClickListener(v -> {
+            LocaleListCompat current = AppCompatDelegate.getApplicationLocales();
+            int selected = 0;
+            if (!current.isEmpty() && current.get(0) != null) {
+                selected = current.get(0).getLanguage().startsWith("zh") ? 1 : 2;
+            }
             String[] items = {
                     getString(R.string.lang_system),
                     getString(R.string.lang_zh),
                     getString(R.string.lang_en)
             };
+            // 当前语言前打勾，和常见语言选择器一致
+            items[selected] = "✓ " + items[selected];
             new AlertDialog.Builder(this)
                     .setTitle(R.string.language_dialog_title)
                     .setItems(items, (d, which) -> {
