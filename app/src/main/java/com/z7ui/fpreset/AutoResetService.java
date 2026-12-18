@@ -130,11 +130,10 @@ public class AutoResetService extends AccessibilityService {
                         lastPoll = 0L;
                         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
                         if (sp.getBoolean(MainActivity.K_AUTO_RESET, true)
-                                && sp.getBoolean("root_ok", false)
-                                && RootShell.hasCachedSu()) {   // 未缓存 su 时别在主线程试 su；交给下一拍轮询
-                            // 灭屏时 daemon 在 sleep 20；亮屏立刻 restart 叫醒它，
-                            // 把原来 10–20 秒的检测盲区压到 ~1 秒。
-                            RootDaemon.restart(AutoResetService.this);
+                                && sp.getBoolean("root_ok", false)) {
+                            // 灭屏时 daemon 在 sleep 20；亮屏让它重启（后台线程，不阻塞广播主线程）。
+                            // 按「本次亮屏时间」去重：同一次亮屏只重启一次。
+                            RootDaemon.requestRestart(AutoResetService.this, System.currentTimeMillis());
                         }
                     } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                         RootDaemon.setScreenOn(AutoResetService.this, false);
@@ -162,7 +161,7 @@ public class AutoResetService extends AccessibilityService {
             } catch (Exception ignored) {
             }
         }
-        RootDaemon.stop(this);
+        RootDaemon.requestStop(this);
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);
         } catch (Throwable ignored) {
@@ -202,7 +201,7 @@ public class AutoResetService extends AccessibilityService {
     private void pollRootFingerprint() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!sp.getBoolean(MainActivity.K_AUTO_RESET, true)) {
-            RootDaemon.stop(this);
+            RootDaemon.requestStop(this);
             return;   // 自动复位关闭时完全不轮询
         }
         if (!sp.getBoolean("root_ok", false)) {
@@ -217,8 +216,8 @@ public class AutoResetService extends AccessibilityService {
         }
         lastPoll = now;
 
-        RootDaemon.ensureRunning(this);
         RootDaemon.setScreenOn(this, true);
+        RootDaemon.requestEnsureRunning(this);   // 后台单线程，主线程不走 su
         int acc = RootDaemon.readSfAccept(this);
         if (acc < 0) {
             return;

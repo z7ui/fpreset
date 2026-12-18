@@ -9,6 +9,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * root 侧常驻循环：su 只启动一次，每 2 秒把「安全文件夹(user 150)指纹计数 + 前台 Activity」
@@ -38,6 +41,19 @@ public final class RootDaemon {
     private static final long ACTIVITY_FRESH_MS = 6_000L;
     /** 读 fingerprint accept 时的最大年龄。 */
     private static final long ACCEPT_FRESH_MS = 10_000L;
+
+    /**
+     * 所有 su 相关操作都在这条单线程里跑：suPath() 在 root 失效时可能 7×4 秒，
+     * 绝不能放在服务主线程（Handler 循环）或广播接收器里。
+     */
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "fp-root");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final AtomicBoolean ensureQueued = new AtomicBoolean(false);
+    /** suPath 探测失败后的退避时间点：root 不在时别每 2 秒都重探 28 秒。 */
+    private static long suProbeBackoffUntil = 0L;
 
     private static Process proc;
     /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 4 秒宽限，别又判卡死。 */
@@ -92,12 +108,46 @@ public final class RootDaemon {
         }
     }
 
+    /** 异步（单线程）确保 daemon 在跑；已有排队的任务就不重复排。主线程绝不直接走 su。 */
+    public static void requestEnsureRunning(Context ctx) {
+        if (System.currentTimeMillis() < suProbeBackoffUntil) {
+            return;
+        }
+        if (!ensureQueued.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            WORKER.execute(() -> {
+                try {
+                    ensureRunning(ctx);
+                } finally {
+                    ensureQueued.set(false);
+                }
+            });
+        } catch (Exception e) {
+            ensureQueued.set(false);
+        }
+    }
+
+    /**
+     * 亮屏时叫醒 daemon：按「亮屏事件时间」去重 —— 这次亮屏之后已经启动过（lastStartAt >= screenOnAt）
+     * 就不再重启；否则一定重启（即使距上次启动不到 5 秒，也可能是刚亮屏→灭屏→又亮屏）。
+     * 在 WORKER 线程里执行，不阻塞广播主线程。
+     */
+    public static void requestRestart(Context ctx, long screenOnAt) {
+        WORKER.execute(() -> restart(ctx, screenOnAt));
+    }
+
+    public static void requestStop(Context ctx) {
+        WORKER.execute(() -> stop(ctx));
+    }
+
     public static synchronized boolean ensureRunning(Context ctx) {
         boolean alive = proc != null && proc.isAlive();
         if (alive) {
             if (stateFresh(ctx, STATE_FRESH_MS)
                     || System.currentTimeMillis() - lastStartAt < 10_000L) {
-                return true;   // 刚启动给 4 秒宽限（新 daemon 的第一份样本约 0.3 秒后写出）
+                return true;   // 刚启动给 10 秒宽限（新 daemon 的第一份样本约 0.3 秒后写出）
             }
             Log.w(TAG, "daemon 还在但状态文件 " + (STATE_FRESH_MS / 1000) + " 秒没更新，判定卡住，重启");
             proc.destroy();
@@ -106,8 +156,10 @@ public final class RootDaemon {
         try {
             String su = RootShell.suPath();
             if (su == null || su.isEmpty()) {
+                suProbeBackoffUntil = System.currentTimeMillis() + 30_000L;
                 return false;
             }
+            suProbeBackoffUntil = 0L;
             File cache = ctx.getCacheDir();
             File script = new File(cache, SCRIPT_NAME);
             File state = file(ctx, STATE_NAME);
@@ -138,7 +190,7 @@ public final class RootDaemon {
             }
 
             // 先清掉所有历史实例（更新安装后旧 root 进程不会自动退出）
-            RootShell.exec("pkill -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
+            RootShell.exec("pkill -9 -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
             stoppedOnce = false;
 
             proc = new ProcessBuilder(su, "-c", "sh " + script.getAbsolutePath())
@@ -168,11 +220,9 @@ public final class RootDaemon {
      * 亮屏时叫醒 daemon：它灭屏时在 sleep 20，靠 restart 而不是等它自己醒来。
      * 只销毁本地 Process 再 ensureRunning（内部会先 pkill 旧脚本再启动新实例）。
      */
-    public static synchronized void restart(Context ctx) {
-        if (proc != null && proc.isAlive()
-                && System.currentTimeMillis() - lastStartAt < 5_000L) {
-            // 亮屏瞬间，poll 的 ensureRunning 可能刚重启过；5 秒内不重复重启
-            return;
+    private static synchronized void restart(Context ctx, long screenOnAt) {
+        if (lastStartAt >= screenOnAt) {
+            return;   // 这次亮屏之后已经启动过（可能由轮询的 ensureRunning 触发），不重复重启
         }
         if (proc != null) {
             proc.destroy();
@@ -229,7 +279,7 @@ public final class RootDaemon {
         }
         stoppedOnce = true;
         // proc.destroy() 只杀 su 客户端，root 侧的 sh 循环可能还挂着，必须显式清掉
-        RootShell.exec("pkill -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
+        RootShell.exec("pkill -9 -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
         Log.d(TAG, "daemon stopped");
     }
 }
