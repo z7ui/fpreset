@@ -102,11 +102,6 @@ public final class RootShell {
         return "";
     }
 
-    /** 是否已经成功探测到 su（只读缓存，不做探测、不会阻塞）。亮屏广播里用它避免在主线程试 su。 */
-    public static synchronized boolean hasCachedSu() {
-        return working != null;
-    }
-
     /** 已探测到的 su 路径（未探测/不可用时为空），供常驻 shell 复用。 */
     public static synchronized String suPath() {
         if (working != null) {

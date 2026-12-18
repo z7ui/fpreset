@@ -53,7 +53,7 @@ public final class RootDaemon {
     });
     private static final AtomicBoolean ensureQueued = new AtomicBoolean(false);
     /** suPath 探测失败后的退避时间点：root 不在时别每 3 秒都重探 28 秒。 */
-    private static long suProbeBackoffUntil = 0L;
+    private static volatile long suProbeBackoffUntil = 0L;   // 跨线程读写（主线程读 / worker 写）→ volatile
 
     private static Process proc;
     /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 4 秒宽限，别又判卡死。 */
@@ -135,6 +135,9 @@ public final class RootDaemon {
      * 在 WORKER 线程里执行，不阻塞广播主线程。
      */
     public static void requestRestart(Context ctx, long screenOnAt) {
+        if (System.currentTimeMillis() < suProbeBackoffUntil) {
+            return;   // su 刚失败过：别让亮屏的 restart 在 worker 上再白试 28 秒、堵住后面的任务
+        }
         WORKER.execute(() -> restart(ctx, screenOnAt));
     }
 
