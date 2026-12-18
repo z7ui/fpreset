@@ -1,6 +1,7 @@
 package com.z7ui.fpreset;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -363,6 +364,17 @@ public class AutoResetService extends AccessibilityService {
         }
         if (now < sp.getLong(K_ACTIVE_UNTIL, 0L)) {
             return;   // 复位页还开着
+        }
+
+        // 锁屏界面下直接触发 BiometricPrompt，系统会立刻回 ERROR_USER_CANCELED(10)，
+        // 被当成“用户主动取消”后就不再重试。所以锁屏时先不弹，等解锁（USER_PRESENT）后再说。
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (km != null && km.isKeyguardLocked()) {
+            if (!sp.getBoolean(K_WAIT_UNLOCK, false)) {
+                sp.edit().putBoolean(K_WAIT_UNLOCK, true).apply();
+                Log.d(TAG, "keyguard locked -> defer reset until unlock");
+            }
+            return;
         }
 
         boolean triggered = sp.getBoolean(K_PENDING_TRIGGERED, false);

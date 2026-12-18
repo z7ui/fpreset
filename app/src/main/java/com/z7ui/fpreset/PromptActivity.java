@@ -1,6 +1,7 @@
 package com.z7ui.fpreset;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.SharedPreferences;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Bundle;
@@ -123,7 +124,11 @@ public class PromptActivity extends Activity {
                 }
                 Log.d(TAG, "auth error " + errorCode + " " + errString);
                 if (isExplicitCancel(errorCode)) {
-                    finishFailure("error_" + errorCode, true);
+                    // 锁屏界面下系统也会立刻回 USER_CANCELED(10)（不是用户按的取消）。
+                    // 这时按“非主动取消”处理 → WAIT_UNLOCK → 解锁后自动重弹。
+                    KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                    boolean locked = km != null && km.isKeyguardLocked();
+                    finishFailure("error_" + errorCode, !locked);
                 } else if (isRetryable(errorCode) && retryCount < MAX_AUTO_RETRIES) {
                     retryCount++;
                     sp.edit().putString(AutoResetService.K_LAST_ERROR,

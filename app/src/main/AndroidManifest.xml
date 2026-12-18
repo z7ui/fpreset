@@ -33,6 +33,7 @@
             android:name=".PromptActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity="com.z7ui.fpreset.prompt"
             android:theme="@style/Theme.FpReset.Prompt" />
 
         <activity android:name=".AboutActivity" android:exported="false" />
