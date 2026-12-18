@@ -11,29 +11,34 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
- * root 侧常驻循环：su 只启动一次，每 2 秒把「安全文件夹(user 150)指纹计数」写进
- * 应用私有目录下的状态文件；App 每 2 秒读一次文件（几乎零成本）。
+ * root 侧常驻循环：su 只启动一次，每 2 秒把「安全文件夹(user 150)指纹计数 + 前台 Activity」
+ * 写进同一个状态文件（两行），App 每 2 秒读一次（几乎零成本）。
  *
  * 关键约束：
- * 1) 旧版本残留的 daemon 不会随 App 卸载/更新而死，所以启动前先 pkill 掉所有同名脚本，
- *    保证全局只有一个实例（否则每多一个实例就多一份 dumpsys 开销）。
- * 2) 灭屏时不跑 dumpsys（避免破坏待机），只 sleep 20 秒；判活阈值必须大于 20 秒。
- * 3) 前台 Activity 采样由无障碍事件按需打开短窗口（见 AutoResetService.requestActivitySample）。
+ * 1) 旧版本残留的 daemon 不会随 App 更新而死，所以启动前先 pkill 掉所有同名脚本，保证只有一个实例。
+ * 2) 灭屏时不跑 dumpsys（避免破坏待机），只 sleep 20 秒。
+ * 3) 亮屏时由 AutoResetService 主动 restart 叫醒它（替代原来「等它自己睡醒」，盲区从 10–20 秒降到 ~1 秒）。
+ * 4) 每轮只写 1 个文件（2 行）：省掉原来 3 个文件、3 条命令里那条没人用的 get-current-user。
  */
 public final class RootDaemon {
 
     private static final String TAG = "FpRootDaemon";
-    /** 灭屏循环 sleep 20 秒，判活必须留够余量，否则亮灭屏交界会误判卡死并反复重启 daemon。 */
-    private static final long STATE_FRESH_MS = 45_000L;
-    private static final long ACTIVITY_FRESH_MS = 6_000L;
     private static final String STATE_NAME = "fp_state.txt";
     private static final String SCREEN_NAME = "fp_screen.txt";
-    private static final String NEED_ACT_NAME = "fp_need_act.txt";
-    private static final String ACT_NAME = "fp_activity.txt";
-    private static final String USER_NAME = "fp_user.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
 
+    /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 2.1 秒；最坏（dumpsys 超时）约 6.5 秒。 */
+    private static final long STATE_FRESH_MS = 10_000L;
+    /** 读 Activity 样本时的最大年龄（灭屏后不再写，自然过期）。 */
+    private static final long ACTIVITY_FRESH_MS = 6_000L;
+    /** 读 fingerprint accept 时的最大年龄。 */
+    private static final long ACCEPT_FRESH_MS = 10_000L;
+
     private static Process proc;
+    /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 4 秒宽限，别又判卡死。 */
+    private static long lastStartAt = 0L;
+    /** stop() 可能被每 2 秒调用一次（自动复位关闭时）；只 pkill 一次，避免反复 fork su。 */
+    private static boolean stoppedOnce = false;
 
     private RootDaemon() {
     }
@@ -46,33 +51,10 @@ public final class RootDaemon {
         write(file(ctx, SCREEN_NAME), on ? "1" : "0");
     }
 
-    /** 待复位期间让 daemon 额外采集前台 Activity。 */
-    public static void setNeedActivity(Context ctx, boolean need) {
-        write(file(ctx, NEED_ACT_NAME), need ? "1" : "0");
-    }
-
     private static void write(File f, String s) {
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(s.getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {
-        }
-    }
-
-    private static String readLine(File f, long minMtimeMs, long maxAgeMs) {
-        if (!f.exists()) {
-            return "";
-        }
-        long mtime = f.lastModified();
-        long age = System.currentTimeMillis() - mtime;
-        if (mtime < minMtimeMs || age > maxAgeMs) {
-            return "";
-        }
-        try (BufferedReader r = new BufferedReader(
-                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-            String line = r.readLine();
-            return line == null ? "" : line.trim();
-        } catch (Exception e) {
-            return "";
         }
     }
 
@@ -82,13 +64,35 @@ public final class RootDaemon {
         return f.exists() && System.currentTimeMillis() - f.lastModified() <= maxAgeMs;
     }
 
+    /**
+     * 读状态文件两行：第一行 = fingerprint u150 accept；第二行 = ResumedActivity。
+     * 返回 null 表示还没写/太旧。
+     */
+    private static String[] readState(Context ctx, long minMtimeMs, long maxAgeMs) {
+        File f = file(ctx, STATE_NAME);
+        if (!f.exists()) {
+            return null;
+        }
+        long mtime = f.lastModified();
+        if (mtime < minMtimeMs || System.currentTimeMillis() - mtime > maxAgeMs) {
+            return null;
+        }
+        try (BufferedReader r = new BufferedReader(
+                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            String l1 = r.readLine();
+            String l2 = r.readLine();
+            return new String[]{l1 == null ? "" : l1, l2 == null ? "" : l2};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public static synchronized boolean ensureRunning(Context ctx) {
         boolean alive = proc != null && proc.isAlive();
         if (alive) {
-            // su 进程还活着不代表脚本还活着：脚本卡在 dumpsys 或已退出时，
-            // su 会一直挂着，只看 isAlive() 会永远等不到重启。
-            if (stateFresh(ctx, STATE_FRESH_MS)) {
-                return true;
+            if (stateFresh(ctx, STATE_FRESH_MS)
+                    || System.currentTimeMillis() - lastStartAt < 4_000L) {
+                return true;   // 刚启动给 4 秒宽限（新 daemon 的第一份样本约 0.3 秒后写出）
             }
             Log.w(TAG, "daemon 还在但状态文件 " + (STATE_FRESH_MS / 1000) + " 秒没更新，判定卡住，重启");
             proc.destroy();
@@ -103,19 +107,10 @@ public final class RootDaemon {
             File script = new File(cache, SCRIPT_NAME);
             File state = file(ctx, STATE_NAME);
             File screen = file(ctx, SCREEN_NAME);
-            File needAct = file(ctx, NEED_ACT_NAME);
-            File act = file(ctx, ACT_NAME);
-            File user = file(ctx, USER_NAME);
-            File pid = file(ctx, "fp_daemon.pid");
 
             String body =
                     "STATE='" + state.getAbsolutePath() + "'\n"
                     + "SCREEN='" + screen.getAbsolutePath() + "'\n"
-                    + "NEED='" + needAct.getAbsolutePath() + "'\n"
-                    + "ACT='" + act.getAbsolutePath() + "'\n"
-                    + "USER='" + user.getAbsolutePath() + "'\n"
-                    + "PID='" + pid.getAbsolutePath() + "'\n"
-                    + "echo $$ > \"$PID\"\n"
                     + "while true; do\n"
                     + "  if [ \"$(cat \"$SCREEN\" 2>/dev/null)\" = \"0\" ]; then\n"
                     + "    sleep 20\n"
@@ -123,13 +118,9 @@ public final class RootDaemon {
                     + "  fi\n"
                     // timeout 防止 dumpsys 卡死把整个循环钉住（toybox 自带 timeout）
                     + "  L=$(timeout 3 dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
-                    + "  printf '%s\\n' \"$L\" > \"$STATE\"\n"
-                    // `cmd activity get-current-user` 在 Secure Folder 里仍返回 0，不能用来判断 u150；
-                    // 必须看 topResumedActivity 的 ActivityRecord u<id>。
+                    // cmd activity get-current-user 在 Secure Folder 里仍返回 0，不能用；只看 topResumedActivity 的 u150。
                     + "  A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
-                    + "  printf '%s\\n' \"$A\" > \"$ACT\"\n"
-                    + "  U=$(timeout 2 cmd activity get-current-user 2>/dev/null | head -1)\n"
-                    + "  printf '%s\\n' \"$U\" > \"$USER\"\n"
+                    + "  printf '%s\\n%s\\n' \"$L\" \"$A\" > \"$STATE\"\n"
                     + "  sleep 2\n"
                     + "done\n";
             try (FileOutputStream fos = new FileOutputStream(script)) {
@@ -140,12 +131,10 @@ public final class RootDaemon {
             if (!screen.exists()) {
                 write(file(ctx, SCREEN_NAME), "1");
             }
-            if (!needAct.exists()) {
-                write(file(ctx, NEED_ACT_NAME), "0");
-            }
 
             // 先清掉所有历史实例（更新安装后旧 root 进程不会自动退出）
             RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
+            stoppedOnce = false;
 
             proc = new ProcessBuilder(su, "-c", "sh " + script.getAbsolutePath())
                     .redirectErrorStream(true)
@@ -161,11 +150,26 @@ public final class RootDaemon {
             });
             drain.setDaemon(true);
             drain.start();
+            lastStartAt = System.currentTimeMillis();
             Log.d(TAG, "root daemon started via " + su);
             return true;
         } catch (Exception e) {
             Log.e(TAG, "start failed: " + e);
             return false;
+        }
+    }
+
+    /**
+     * 亮屏时叫醒 daemon：它灭屏时在 sleep 20，靠 restart 而不是等它自己醒来。
+     * 只销毁本地 Process 再 ensureRunning（内部会先 pkill 旧脚本再启动新实例）。
+     */
+    public static synchronized void restart(Context ctx) {
+        if (proc != null) {
+            proc.destroy();
+            proc = null;
+        }
+        if (ensureRunning(ctx)) {
+            Log.d(TAG, "daemon restarted on screen on");
         }
     }
 
@@ -177,77 +181,43 @@ public final class RootDaemon {
             Log.d(TAG, "state file missing: " + f.getAbsolutePath());
             return -1;
         }
-        if (age > 10_000L) {
+        if (age > ACCEPT_FRESH_MS) {
             Log.d(TAG, "state file stale " + age + "ms");
             return -1;
         }
-        try (BufferedReader r = new BufferedReader(
-                new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-            String line = r.readLine();
-            if (line == null) {
-                return -1;
-            }
-            int idx = line.indexOf("\"accept\":");
-            if (idx < 0) {
-                return -1;
-            }
-            String num = line.substring(idx + 9).replaceAll("[^0-9].*$", "").trim();
-            return num.isEmpty() ? -1 : Integer.parseInt(num);
-        } catch (Exception e) {
+        String[] st = readState(ctx, 0L, ACCEPT_FRESH_MS);
+        if (st == null) {
             return -1;
         }
-    }
-
-    /** 读 daemon 采集到的前台 Activity 行；空串表示暂时没有。 */
-    public static String readTopActivity(Context ctx) {
-        return readTopActivitySince(ctx, 0L);
+        String line = st[0];
+        int idx = line.indexOf("\"accept\":");
+        if (idx < 0) {
+            return -1;
+        }
+        String num = line.substring(idx + 9).replaceAll("[^0-9].*$", "").trim();
+        return num.isEmpty() ? -1 : Integer.parseInt(num);
     }
 
     /** 只接受在 minMtimeMs 之后写入的前台 Activity 样本，避免读到切换前的旧快照。 */
     public static String readTopActivitySince(Context ctx, long minMtimeMs) {
-        return readLine(file(ctx, ACT_NAME), minMtimeMs, ACTIVITY_FRESH_MS);
+        String[] st = readState(ctx, minMtimeMs, ACTIVITY_FRESH_MS);
+        return st == null ? "" : st[1].trim();
     }
 
     public static long topActivityUpdatedAt(Context ctx) {
-        File f = file(ctx, ACT_NAME);
-        return f.exists() ? f.lastModified() : 0L;
-    }
-
-    /** 读 daemon 每 2 秒写出的当前前台用户 ID；-1 表示暂时读不到。 */
-    public static int readCurrentUser(Context ctx) {
-        return readCurrentUserSince(ctx, 0L);
-    }
-
-    /** 只接受在 minMtimeMs 之后写入的用户样本，避免把切换前的旧值当成“已离开”。 */
-    public static int readCurrentUserSince(Context ctx, long minMtimeMs) {
-        String line = readLine(file(ctx, USER_NAME), minMtimeMs, 8_000L);
-        if (line.isEmpty()) {
-            return -1;
-        }
-        // 只接受纯数字，防止命令报错文本被当作用户 ID
-        if (!line.matches("\\d+")) {
-            return -1;
-        }
-        try {
-            return Integer.parseInt(line);
-        } catch (Exception e) {
-            return -1;
-        }
-    }
-
-    public static long currentUserUpdatedAt(Context ctx) {
-        File f = file(ctx, USER_NAME);
+        File f = file(ctx, STATE_NAME);
         return f.exists() ? f.lastModified() : 0L;
     }
 
     public static synchronized void stop(Context ctx) {
-        setNeedActivity(ctx, false);
-        if (proc == null) {
-            // 已经停过，不重复 pkill（否则关掉自动复位后每 2 秒 fork 一次 su）
+        if (proc != null) {
+            proc.destroy();
+            proc = null;
+        }
+        if (stoppedOnce) {
             return;
         }
-        proc.destroy();
-        proc = null;
+        stoppedOnce = true;
         // proc.destroy() 只杀 su 客户端，root 侧的 sh 循环可能还挂着，必须显式清掉
         RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
         Log.d(TAG, "daemon stopped");

@@ -92,7 +92,7 @@ public class AutoResetService extends AccessibilityService {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
                 NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
-                        "安全文件夹监测", NotificationManager.IMPORTANCE_MIN);
+                        getString(R.string.fgs_channel_name), NotificationManager.IMPORTANCE_MIN);
                 ch.setShowBadge(false);
                 ch.enableLights(false);
                 ch.enableVibration(false);
@@ -101,8 +101,8 @@ public class AutoResetService extends AccessibilityService {
             }
             Notification n = new Notification.Builder(this, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_language)
-                    .setContentTitle("指纹复位器")
-                    .setContentText("正在监测安全文件夹")
+                    .setContentTitle(getString(R.string.fgs_notification_title))
+                    .setContentText(getString(R.string.fgs_notification_text))
                     .setOngoing(true)
                     .setShowWhen(false)
                     .setCategory(Notification.CATEGORY_SERVICE)
@@ -128,6 +128,13 @@ public class AutoResetService extends AccessibilityService {
                     if (Intent.ACTION_SCREEN_ON.equals(action)) {
                         RootDaemon.setScreenOn(AutoResetService.this, true);
                         lastPoll = 0L;
+                        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                        if (sp.getBoolean(MainActivity.K_AUTO_RESET, true)
+                                && sp.getBoolean("root_ok", false)) {
+                            // 灭屏时 daemon 在 sleep 20；亮屏立刻 restart 叫醒它，
+                            // 把原来 10–20 秒的检测盲区压到 ~1 秒。
+                            RootDaemon.restart(AutoResetService.this);
+                        }
                     } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                         RootDaemon.setScreenOn(AutoResetService.this, false);
                     } else if (Intent.ACTION_USER_PRESENT.equals(action)) {

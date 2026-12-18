@@ -2,12 +2,12 @@
 <resources>
     <string name="app_name">Fingerprint Reset</string>
     <string name="tile_label">FP Reset</string>
-    <string name="accessibility_desc">Detects when you leave Secure Folder and asks for a one-tap fingerprint reset. It does not read screen content and does not control other apps.</string>
+    <string name="accessibility_desc">Detects the foreground user entering or leaving Secure Folder and asks for a one-tap fingerprint reset after you leave. It does not read screen content and does not control other apps.</string>
 
     <string name="header_sub">Samsung Galaxy only</string>
     <string name="btn_verify">Reset with fingerprint</string>
     <string name="auto_reset_title">Auto reset</string>
-    <string name="auto_reset_desc">After you enter Secure Folder with your fingerprint and come back, automatically ask for one fingerprint reset</string>
+    <string name="auto_reset_desc">After entering or leaving Secure Folder, automatically ask for one main-user fingerprint reset (password unlock counts too)</string>
     <string name="history_title">Reset history</string>
     <string name="history_empty">No records yet</string>
     <string name="history_all">All</string>
@@ -87,10 +87,10 @@
     <string name="toast_cleared">Cleared</string>
 
     <string name="device_dialog_title">Supported device</string>
-    <string name="device_dialog_message">Intended for Samsung Galaxy phones (One UI with Secure Folder).\n\nWhy: after you enter Secure Folder with your fingerprint, Samsung fingerprint HAL switches the template set reported to IFAA, so apps such as Alipay or Galaxy Securities wrongly report “fingerprint information has changed”. This tool confirms your main-user fingerprint once to reset the template set.\n\nOther brands do not have this Samsung HAL + IFAA combination, so the tool will not work there.</string>
+    <string name="device_dialog_message">Intended for Samsung Galaxy phones (One UI with Secure Folder).\n\nWhy: entering or leaving Secure Folder can switch the fingerprint template set that Samsung fingerprint HAL reports to IFAA, so apps such as Alipay or Galaxy Securities may wrongly report “fingerprint information has changed”. This tool confirms your main-user fingerprint once to reset the template set.\n\nOther brands do not have this Samsung HAL + IFAA combination, so the tool will not work there.</string>
 
     <string name="permissions_title">Permissions</string>
-    <string name="permissions_message">Biometrics: one fingerprint verification to perform the reset; fingerprint data is never read.\n\nRoot: optional. Runs one read-only command (dumpsys fingerprint) to detect whether you entered Secure Folder with your fingerprint. No system data is modified.\n\nAccessibility service: only detects entering/leaving Secure Folder; it does not read screen content and does not control other apps.\n\nNetwork: only used for “Check for updates”; nothing is uploaded.\n\nNo storage, contacts, SMS, camera, location or usage access permissions.</string>
+    <string name="permissions_message">Biometrics: one fingerprint verification to perform the reset; fingerprint data is never read.\n\nRoot: optional. Runs read-only commands (dumpsys fingerprint / dumpsys activity) to detect entering and leaving Secure Folder. No system data is modified.\n\nAccessibility service: only detects entering/leaving Secure Folder; it does not read screen content and does not control other apps.\n\nForeground service: only keeps background detection from being frozen (specialUse); no notification permission is requested and no notification is shown.\n\nNetwork: only used for “Check for updates”; nothing is uploaded.\n\nNo storage, contacts, SMS, camera, location or usage access permissions.</string>
 
     <string name="toast_latest">You have the latest version</string>
     <string name="toast_no_browser">No browser available</string>
@@ -117,4 +117,7 @@
     <string name="lang_short_zh">中</string>
     <string name="lang_short_en">EN</string>
     <string name="lang_toggle">中/EN</string>
+    <string name="fgs_channel_name">Secure Folder monitor</string>
+    <string name="fgs_notification_title">Fingerprint Reset</string>
+    <string name="fgs_notification_text">Monitoring Secure Folder</string>
 </resources>

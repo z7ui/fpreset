@@ -25,12 +25,32 @@ public class PromptActivity extends Activity {
     private static final long RETRY_DELAY_MS = 1500L;
     private static final long ACTIVE_WINDOW_MS = 30_000L;
     // BiometricPrompt 错误码，写死数值避免 compileSdk 37 改名后旧常量不可用
-    private static final int ERR_LOCKOUT = 7;
-    private static final int ERR_LOCKOUT_PERMANENT = 9;
     private static final int ERR_USER_CANCELED = 10;
     private static final int ERR_NEGATIVE_BUTTON = 13;
+    // 只对这些「可能自己好」的错误自动重试一次；锁死 / 没录指纹 / 没硬件等重试没意义
+    private static final int ERR_HW_UNAVAILABLE = 1;
+    private static final int ERR_UNABLE_TO_PROCESS = 2;
+    private static final int ERR_CANCELED = 5;
+    private static final int ERR_VENDOR = 8;
+    /**
+     * 复位页还活着时，每 5 秒把「活跃窗口」续到 15 秒后。
+     * 原来只设一次 30 秒：用户盯着屏幕超过 30 秒，服务会以为复位页没了，重新拉起 → 指纹框闪一下重来。
+     */
+    private static final long HEARTBEAT_MS = 5_000L;
+    private static final long HEARTBEAT_WINDOW_MS = 15_000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable activeHeartbeat = new Runnable() {
+        @Override
+        public void run() {
+            if (finished) {
+                return;
+            }
+            sp.edit().putLong(AutoResetService.K_ACTIVE_UNTIL,
+                    System.currentTimeMillis() + HEARTBEAT_WINDOW_MS).apply();
+            handler.postDelayed(this, HEARTBEAT_MS);
+        }
+    };
     private CancellationSignal signal;
     private SharedPreferences sp;
     private boolean finished = false;
@@ -73,6 +93,8 @@ public class PromptActivity extends Activity {
         signal = new CancellationSignal();
         sp.edit().putLong(AutoResetService.K_ACTIVE_UNTIL,
                 System.currentTimeMillis() + ACTIVE_WINDOW_MS).apply();
+        handler.removeCallbacks(activeHeartbeat);
+        handler.postDelayed(activeHeartbeat, HEARTBEAT_MS);
 
         BiometricPrompt prompt = new BiometricPrompt.Builder(this)
                 .setTitle(getString(R.string.biometric_title))
@@ -130,10 +152,8 @@ public class PromptActivity extends Activity {
     }
 
     private boolean isRetryable(int code) {
-        if (code == ERR_LOCKOUT || code == ERR_LOCKOUT_PERMANENT) {
-            return false;
-        }
-        return true;
+        return code == ERR_HW_UNAVAILABLE || code == ERR_UNABLE_TO_PROCESS
+                || code == ERR_CANCELED || code == ERR_VENDOR;
     }
 
     private void onVerified() {
