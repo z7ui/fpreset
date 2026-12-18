@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * 无障碍服务：唯一常驻组件（无需前台通知）。
  *
- * 1) root daemon 每 2 秒写一次 topResumedActivity（`ActivityRecord{... u150 ...}`）。
+ * 1) root daemon 每 3 秒写一次 topResumedActivity（`ActivityRecord{... u150 ...}`）。
  *    `cmd activity get-current-user` 在 Secure Folder 里仍返回 0，不能用来判断 u150。
  * 2) 只有前台用户从 u150 变回非 u150 才触发复位；在安全文件夹里切聊天软件仍是 u150，不触发。
  * 3) 指纹 accept 计数保留作快速触发；密码路径由前台 Activity 的 u150 状态覆盖。
@@ -47,7 +47,7 @@ public class AutoResetService extends AccessibilityService {
     public static final String K_LAST_ERROR = "sf_last_error";
 
     private static final long PENDING_TTL = 24 * 60 * 60 * 1000L;
-    private static final long POLL_MS = 2_000L;
+    private static final long POLL_MS = 3_000L;   // 3 秒一轮（省电；延迟最多 +1 秒）
     private static final long START_GRACE_MS = 5_000L;
     private static final String K_LAST_ACCEPT = "last_sf_accept";
     private static final String K_BOOT_ID = "boot_marker";

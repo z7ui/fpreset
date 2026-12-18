@@ -53,7 +53,7 @@
 - **会不会一直弹？** 不会。只在从安全文件夹用户 `u150` 回到主用户时触发一次；里面切聊天软件仍是 `u150`，不会触发。失败最多自动重试一次，仍失败等下次解锁。
 - **为什么有个前台服务？** Samsung Freecess 约 1 分钟会冻结普通后台进程，导致离开安全文件夹也不检测。`specialUse` 前台服务让系统跳过冻结；不申请通知权限。
 - **`cmd activity get-current-user` 为什么不用？** 在 Secure Folder 里它仍返回 0；必须看 `topResumedActivity` 的 `u150`。
-- **会耗电吗？** 亮屏时 2 秒轮询指纹计数 + 前台 Activity，灭屏不跑 dumpsys；前台服务无通知权限。
+- **会耗电吗？** 亮屏时 3 秒轮询指纹计数 + 前台 Activity，灭屏不跑 dumpsys；前台服务无通知权限。
 
 ---
 
@@ -96,7 +96,7 @@ No storage, contacts, SMS, camera, location or usage access permissions.
 - **Will it keep popping up?** No. It triggers only when foreground user leaves `u150` (Secure Folder) for the main user; switching apps inside Secure Folder stays `u150`.
 - **Why a foreground service?** Samsung Freecess freezes ordinary background apps after about a minute. A `specialUse` FGS is skipped by Freecess; no notification permission is requested.
 - **Does it use `cmd activity get-current-user`?** No: it still returns 0 inside Secure Folder. This app inspects `topResumedActivity`'s `u150` instead.
-- **Battery impact?** 2-second polling of fingerprint counter + foreground activity while screen is on; no dumpsys while off.
+- **Battery impact?** 3-second polling of fingerprint counter + foreground activity while screen is on; no dumpsys while off.
 
 ---
 

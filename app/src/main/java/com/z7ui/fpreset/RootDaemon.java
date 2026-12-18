@@ -14,8 +14,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * root 侧常驻循环：su 只启动一次，每 2 秒把「安全文件夹(user 150)指纹计数 + 前台 Activity」
- * 写进同一个状态文件（两行），App 每 2 秒读一次（几乎零成本）。
+ * root 侧常驻循环：su 只启动一次，每 3 秒把「安全文件夹(user 150)指纹计数 + 前台 Activity」
+ * 写进同一个状态文件（两行），App 每 3 秒读一次（几乎零成本）。
  *
  * 关键约束：
  * 1) 旧版本残留的 daemon 不会随 App 更新而死，所以启动前先 pkill 掉所有同名脚本，保证只有一个实例。
@@ -35,12 +35,12 @@ public final class RootDaemon {
      */
     private static final String KILL_PATTERN = "[f]p_daemon.sh";
 
-    /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 2.1 秒；最坏（两次 dumpsys 各超时 3s + sleep 2s）约 8 秒，留 7 秒余量。 */
-    private static final long STATE_FRESH_MS = 15_000L;
+    /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 3.1 秒；最坏（两次 dumpsys 各超时 3s + sleep 3s）约 9 秒，留 11 秒余量。 */
+    private static final long STATE_FRESH_MS = 20_000L;
     /** 读 Activity 样本时的最大年龄（灭屏后不再写，自然过期）。 */
-    private static final long ACTIVITY_FRESH_MS = 6_000L;
+    private static final long ACTIVITY_FRESH_MS = 10_000L;
     /** 读 fingerprint accept 时的最大年龄。 */
-    private static final long ACCEPT_FRESH_MS = 10_000L;
+    private static final long ACCEPT_FRESH_MS = 15_000L;
 
     /**
      * 所有 su 相关操作都在这条单线程里跑：suPath() 在 root 失效时可能 7×4 秒，
@@ -52,13 +52,13 @@ public final class RootDaemon {
         return t;
     });
     private static final AtomicBoolean ensureQueued = new AtomicBoolean(false);
-    /** suPath 探测失败后的退避时间点：root 不在时别每 2 秒都重探 28 秒。 */
+    /** suPath 探测失败后的退避时间点：root 不在时别每 3 秒都重探 28 秒。 */
     private static long suProbeBackoffUntil = 0L;
 
     private static Process proc;
     /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 4 秒宽限，别又判卡死。 */
     private static long lastStartAt = 0L;
-    /** stop() 可能被每 2 秒调用一次（自动复位关闭时）；只 pkill 一次，避免反复 fork su。 */
+    /** stop() 可能被每 3 秒调用一次（自动复位关闭时）；只 pkill 一次，避免反复 fork su。 */
     private static boolean stoppedOnce = false;
 
     private RootDaemon() {
@@ -178,7 +178,7 @@ public final class RootDaemon {
                     // cmd activity get-current-user 在 Secure Folder 里仍返回 0，不能用；只看 topResumedActivity 的 u150。
                     + "  A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
                     + "  printf '%s\\n%s\\n' \"$L\" \"$A\" > \"$STATE.tmp\"; mv \"$STATE.tmp\" \"$STATE\"\n"
-                    + "  sleep 2\n"
+                    + "  sleep 3\n"
                     + "done\n";
             try (FileOutputStream fos = new FileOutputStream(script)) {
                 fos.write(body.getBytes(StandardCharsets.UTF_8));
