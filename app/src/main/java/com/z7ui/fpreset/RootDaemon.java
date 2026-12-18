@@ -28,6 +28,7 @@ public final class RootDaemon {
     private static final String TAG = "FpRootDaemon";
     private static final String STATE_NAME = "fp_state.txt";
     private static final String SCREEN_NAME = "fp_screen.txt";
+    private static final String STOP_NAME = "fp_stop.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
     /**
      * pkill 的匹配式：用 [f] 把「自己」排除掉。
@@ -38,7 +39,7 @@ public final class RootDaemon {
     /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 3.1 秒；最坏（两次 dumpsys 各超时 3s + sleep 3s）约 9 秒，留 11 秒余量。 */
     private static final long STATE_FRESH_MS = 20_000L;
     /** 读 Activity 样本时的最大年龄（灭屏后不再写，自然过期）。 */
-    private static final long ACTIVITY_FRESH_MS = 10_000L;
+    private static final long ACTIVITY_FRESH_MS = 15_000L;
     /** 读 fingerprint accept 时的最大年龄。 */
     private static final long ACCEPT_FRESH_MS = 15_000L;
 
@@ -56,7 +57,7 @@ public final class RootDaemon {
     private static volatile long suProbeBackoffUntil = 0L;   // 跨线程读写（主线程读 / worker 写）→ volatile
 
     private static Process proc;
-    /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 4 秒宽限，别又判卡死。 */
+    /** 最近一次启动 daemon 的时间：刚重启完状态文件还没刷新时，给它 10 秒宽限，别又判卡死。 */
     private static long lastStartAt = 0L;
     /** stop() 可能被每 3 秒调用一次（自动复位关闭时）；只 pkill 一次，避免反复 fork su。 */
     private static boolean stoppedOnce = false;
@@ -142,6 +143,12 @@ public final class RootDaemon {
     }
 
     public static void requestStop(Context ctx) {
+        // 先落一个 stop 标记：daemon 下一轮自己 exit（不需要 su，也不堵主线程）。
+        // 这样即使 onDestroy 后进程立刻被杀、worker 来不及跑，旧 root daemon 也会很快退出。
+        File f = file(ctx, STOP_NAME);
+        if (!f.exists()) {
+            write(f, "1");
+        }
         WORKER.execute(() -> stop(ctx));
     }
 
@@ -167,11 +174,14 @@ public final class RootDaemon {
             File script = new File(cache, SCRIPT_NAME);
             File state = file(ctx, STATE_NAME);
             File screen = file(ctx, SCREEN_NAME);
+            new File(cache, STOP_NAME).delete();   // 清掉上次 onDestroy 留下的 stop 标记，否则新 daemon 立刻退出
 
             String body =
                     "STATE='" + state.getAbsolutePath() + "'\n"
                     + "SCREEN='" + screen.getAbsolutePath() + "'\n"
+                    + "STOP='" + file(ctx, STOP_NAME).getAbsolutePath() + "'\n"
                     + "while true; do\n"
+                    + "  if [ -f \"$STOP\" ]; then exit 0; fi\n"
                     + "  if [ \"$(cat \"$SCREEN\" 2>/dev/null)\" = \"0\" ]; then\n"
                     + "    sleep 20\n"
                     + "    continue\n"
