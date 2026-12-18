@@ -26,6 +26,11 @@ public final class RootDaemon {
     private static final String STATE_NAME = "fp_state.txt";
     private static final String SCREEN_NAME = "fp_screen.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
+    /**
+     * pkill 的匹配式：用 [f] 把「自己」排除掉。
+     * 直接写 fp_daemon.sh 会匹配到 pkill 自己所在的 sh 命令行，可能先把自己杀掉而漏杀旧 daemon。
+     */
+    private static final String KILL_PATTERN = "[f]p_daemon.sh";
 
     /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 2.1 秒；最坏（dumpsys 超时）约 6.5 秒。 */
     private static final long STATE_FRESH_MS = 10_000L;
@@ -133,7 +138,7 @@ public final class RootDaemon {
             }
 
             // 先清掉所有历史实例（更新安装后旧 root 进程不会自动退出）
-            RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
+            RootShell.exec("pkill -f " + KILL_PATTERN + " 2>/dev/null; true", 3000);
             stoppedOnce = false;
 
             proc = new ProcessBuilder(su, "-c", "sh " + script.getAbsolutePath())
@@ -164,6 +169,11 @@ public final class RootDaemon {
      * 只销毁本地 Process 再 ensureRunning（内部会先 pkill 旧脚本再启动新实例）。
      */
     public static synchronized void restart(Context ctx) {
+        if (proc != null && proc.isAlive()
+                && System.currentTimeMillis() - lastStartAt < 2_000L) {
+            // 亮屏瞬间，poll 的 ensureRunning 可能刚重启过；2 秒内不重复重启
+            return;
+        }
         if (proc != null) {
             proc.destroy();
             proc = null;
@@ -219,7 +229,7 @@ public final class RootDaemon {
         }
         stoppedOnce = true;
         // proc.destroy() 只杀 su 客户端，root 侧的 sh 循环可能还挂着，必须显式清掉
-        RootShell.exec("pkill -f " + SCRIPT_NAME + " 2>/dev/null; true", 3000);
+        RootShell.exec("pkill -f " + KILL_PATTERN + " 2>/dev/null; true", 3000);
         Log.d(TAG, "daemon stopped");
     }
 }
