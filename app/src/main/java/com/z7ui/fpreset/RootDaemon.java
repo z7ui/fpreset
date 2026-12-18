@@ -32,8 +32,8 @@ public final class RootDaemon {
      */
     private static final String KILL_PATTERN = "[f]p_daemon.sh";
 
-    /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 2.1 秒；最坏（dumpsys 超时）约 6.5 秒。 */
-    private static final long STATE_FRESH_MS = 10_000L;
+    /** 状态文件多久没更新算「daemon 卡住」。正常一轮约 2.1 秒；最坏（两次 dumpsys 各超时 3s + sleep 2s）约 8 秒，留 7 秒余量。 */
+    private static final long STATE_FRESH_MS = 15_000L;
     /** 读 Activity 样本时的最大年龄（灭屏后不再写，自然过期）。 */
     private static final long ACTIVITY_FRESH_MS = 6_000L;
     /** 读 fingerprint accept 时的最大年龄。 */
@@ -96,7 +96,7 @@ public final class RootDaemon {
         boolean alive = proc != null && proc.isAlive();
         if (alive) {
             if (stateFresh(ctx, STATE_FRESH_MS)
-                    || System.currentTimeMillis() - lastStartAt < 4_000L) {
+                    || System.currentTimeMillis() - lastStartAt < 10_000L) {
                 return true;   // 刚启动给 4 秒宽限（新 daemon 的第一份样本约 0.3 秒后写出）
             }
             Log.w(TAG, "daemon 还在但状态文件 " + (STATE_FRESH_MS / 1000) + " 秒没更新，判定卡住，重启");
@@ -125,7 +125,7 @@ public final class RootDaemon {
                     + "  L=$(timeout 3 dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
                     // cmd activity get-current-user 在 Secure Folder 里仍返回 0，不能用；只看 topResumedActivity 的 u150。
                     + "  A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
-                    + "  printf '%s\\n%s\\n' \"$L\" \"$A\" > \"$STATE\"\n"
+                    + "  printf '%s\\n%s\\n' \"$L\" \"$A\" > \"$STATE.tmp\"; mv \"$STATE.tmp\" \"$STATE\"\n"
                     + "  sleep 2\n"
                     + "done\n";
             try (FileOutputStream fos = new FileOutputStream(script)) {
@@ -138,7 +138,7 @@ public final class RootDaemon {
             }
 
             // 先清掉所有历史实例（更新安装后旧 root 进程不会自动退出）
-            RootShell.exec("pkill -f " + KILL_PATTERN + " 2>/dev/null; true", 3000);
+            RootShell.exec("pkill -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
             stoppedOnce = false;
 
             proc = new ProcessBuilder(su, "-c", "sh " + script.getAbsolutePath())
@@ -170,8 +170,8 @@ public final class RootDaemon {
      */
     public static synchronized void restart(Context ctx) {
         if (proc != null && proc.isAlive()
-                && System.currentTimeMillis() - lastStartAt < 2_000L) {
-            // 亮屏瞬间，poll 的 ensureRunning 可能刚重启过；2 秒内不重复重启
+                && System.currentTimeMillis() - lastStartAt < 5_000L) {
+            // 亮屏瞬间，poll 的 ensureRunning 可能刚重启过；5 秒内不重复重启
             return;
         }
         if (proc != null) {
@@ -229,7 +229,7 @@ public final class RootDaemon {
         }
         stoppedOnce = true;
         // proc.destroy() 只杀 su 客户端，root 侧的 sh 循环可能还挂着，必须显式清掉
-        RootShell.exec("pkill -f " + KILL_PATTERN + " 2>/dev/null; true", 3000);
+        RootShell.exec("pkill -f '" + KILL_PATTERN + "' 2>/dev/null; true", 3000, true);
         Log.d(TAG, "daemon stopped");
     }
 }

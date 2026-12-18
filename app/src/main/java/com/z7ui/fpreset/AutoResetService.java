@@ -130,7 +130,8 @@ public class AutoResetService extends AccessibilityService {
                         lastPoll = 0L;
                         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
                         if (sp.getBoolean(MainActivity.K_AUTO_RESET, true)
-                                && sp.getBoolean("root_ok", false)) {
+                                && sp.getBoolean("root_ok", false)
+                                && RootShell.hasCachedSu()) {   // 未缓存 su 时别在主线程试 su；交给下一拍轮询
                             // 灭屏时 daemon 在 sleep 20；亮屏立刻 restart 叫醒它，
                             // 把原来 10–20 秒的检测盲区压到 ~1 秒。
                             RootDaemon.restart(AutoResetService.this);
