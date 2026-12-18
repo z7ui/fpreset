@@ -2,12 +2,12 @@
 <resources>
     <string name="app_name">指纹复位器</string>
     <string name="tile_label">指纹复位</string>
-    <string name="accessibility_desc">用于检测「你何时离开安全文件夹」，离开后自动弹出一次指纹复位。不会读取屏幕内容，也不会操作其他应用。</string>
+    <string name="accessibility_desc">用于检测前台用户进出安全文件夹，离开后自动弹出一次指纹复位。不会读取屏幕内容，也不会操作其他应用。</string>
 
     <string name="header_sub">三星 Galaxy 专用</string>
     <string name="btn_verify">按指纹复位</string>
     <string name="auto_reset_title">自动复位</string>
-    <string name="auto_reset_desc">用指纹进过安全文件夹、回到桌面时，自动弹出一次指纹复位</string>
+    <string name="auto_reset_desc">进出安全文件夹后，自动弹出一次主用户指纹复位（密码进入也会）</string>
     <string name="history_title">复位记录</string>
     <string name="history_empty">还没有记录</string>
     <string name="history_all">全部</string>
@@ -92,10 +92,10 @@
     <string name="toast_cleared">已清理</string>
 
     <string name="device_dialog_title">适用设备</string>
-    <string name="device_dialog_message">适用：三星 Galaxy 手机（One UI，带「安全文件夹」）。\n\n原理：用指纹进入安全文件夹后，三星指纹 HAL 报给 IFAA 的指纹模板集合会切换，支付宝 / 银河证券等 IFAA App 会误报「指纹信息已变更」。本工具通过一次主用户指纹验证，把模板集合复位回主用户。\n\n其他品牌手机没有这套「三星 HAL + IFAA」组合，本工具无效。</string>
+    <string name="device_dialog_message">适用：三星 Galaxy 手机（One UI，带「安全文件夹」）。\n\n原理：进出安全文件夹后，三星指纹 HAL 报给 IFAA 的指纹模板集合可能切换，支付宝 / 银河证券等 IFAA App 会误报「指纹信息已变更」。本工具通过一次主用户指纹验证，把模板集合复位回主用户。\n\n其他品牌手机没有这套「三星 HAL + IFAA」组合，本工具无效。</string>
 
     <string name="permissions_title">权限说明</string>
-    <string name="permissions_message">生物识别：按一次指纹做复位，不读取指纹数据。\n\nRoot：可选。只执行一条只读命令 dumpsys fingerprint，用来判断你是否用指纹进过安全文件夹；不修改任何系统数据。\n\n无障碍服务：只判断「是否进入/离开安全文件夹」，不读取屏幕内容，也不会操作其他应用。\n\n网络：只用于「检查更新」，不上传任何数据。\n\n没有存储、联系人、短信、相机、位置、使用情况等任何其他权限。</string>
+    <string name="permissions_message">生物识别：按一次指纹做复位，不读取指纹数据。\n\nRoot：可选。只执行只读命令 dumpsys fingerprint / dumpsys activity，用来判断是否进出安全文件夹；不修改任何系统数据。\n\n无障碍服务：只判断「是否进入/离开安全文件夹」，不读取屏幕内容，也不会操作其他应用。\n\n网络：只用于「检查更新」，不上传任何数据。\n\n没有存储、联系人、短信、相机、位置、使用情况等任何其他权限。</string>
 
     <string name="toast_latest">已是最新版本</string>
     <string name="toast_no_browser">没有可用的浏览器</string>

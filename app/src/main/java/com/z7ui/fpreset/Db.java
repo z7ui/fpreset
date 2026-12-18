@@ -129,7 +129,7 @@ public final class Db extends SQLiteOpenHelper {
 
     public int resetCount() {
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM events WHERE kind='" + KIND_RESET + "'", null)) {
+                "SELECT COUNT(*) FROM events WHERE kind='" + KIND_RESET + "' AND ok=1", null)) {
             return c.moveToFirst() ? c.getInt(0) : 0;
         } catch (Exception e) {
             return 0;

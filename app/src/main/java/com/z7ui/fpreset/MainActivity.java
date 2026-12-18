@@ -274,9 +274,17 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
                 SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                long now = System.currentTimeMillis();
                 sp.edit()
                         .putInt(K_COUNT, sp.getInt(K_COUNT, 0) + 1)
-                        .putLong(K_LAST, System.currentTimeMillis())
+                        .putLong(K_LAST, now)
+                        .remove(AutoResetService.K_PENDING)
+                        .putBoolean(AutoResetService.K_PENDING_TRIGGERED, false)
+                        .putBoolean(AutoResetService.K_WAIT_UNLOCK, false)
+                        .putBoolean(AutoResetService.K_CANCELLED, false)
+                        .putLong(AutoResetService.K_ACTIVE_UNTIL, 0L)
+                        .putLong(AutoResetService.K_TRIGGER_AT, 0L)
+                        .putLong(AutoResetService.K_ACTIVITY_FLOOR, now)
                         .apply();
                 Db.get(MainActivity.this).log(Db.KIND_RESET, Db.TRIGGER_MANUAL, true);
                 tvResult.setText(R.string.reset_ok);

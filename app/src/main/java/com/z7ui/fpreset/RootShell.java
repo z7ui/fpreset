@@ -41,6 +41,23 @@ public final class RootShell {
     private RootShell() {
     }
 
+    private static final class Result {
+        final String out;
+        final boolean launched;
+        final boolean timedOut;
+
+        Result(String out, boolean launched, boolean timedOut) {
+            this.out = out;
+            this.launched = launched;
+            this.timedOut = timedOut;
+        }
+
+        /** su 进程正常启动且执行完；命令自己返回非 0 也算执行成功（比如 grep 没匹配）。 */
+        boolean usable() {
+            return launched && !timedOut;
+        }
+    }
+
     /** 常规调用：受冷却约束。 */
     public static String exec(String cmd, long timeoutMs) {
         return exec(cmd, timeoutMs, false);
@@ -60,21 +77,21 @@ public final class RootShell {
         }
 
         if (working != null) {
-            String out = run(working, cmd, timeoutMs);
-            if (!out.isEmpty()) {
+            Result res = run(working, cmd, timeoutMs);
+            if (res.usable()) {
                 failCount = 0;
-                return out;
+                return res.out;
             }
             working = null;
         }
 
         for (String su : SU_CANDIDATES) {
-            String out = run(su, cmd, timeoutMs);
-            if (!out.isEmpty()) {
+            Result res = run(su, cmd, timeoutMs);
+            if (res.usable()) {
                 working = su;
                 failCount = 0;
                 Log.d(TAG, "using su path: " + su);
-                return out;
+                return res.out;
             }
         }
 
@@ -91,8 +108,8 @@ public final class RootShell {
             return working;
         }
         for (String su : SU_CANDIDATES) {
-            String out = run(su, "id", 4000);
-            if (!out.isEmpty() && out.contains("uid=0")) {
+            Result res = run(su, "id", 4000);
+            if (res.usable() && res.out.contains("uid=0")) {
                 working = su;
                 failCount = 0;
                 Log.d(TAG, "using su path: " + su);
@@ -102,7 +119,7 @@ public final class RootShell {
         return "";
     }
 
-    private static String run(String su, String cmd, long timeoutMs) {
+    private static Result run(String su, String cmd, long timeoutMs) {
         Process p = null;
         try {
             p = new ProcessBuilder(su, "-c", cmd).redirectErrorStream(true).start();
@@ -122,12 +139,12 @@ public final class RootShell {
             reader.start();
             if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
                 p.destroy();
-                return "";
+                return new Result(sb.toString().trim(), true, true);
             }
             reader.join(500);
-            return sb.toString().trim();
+            return new Result(sb.toString().trim(), true, false);
         } catch (Exception e) {
-            return "";
+            return new Result("", false, false);
         } finally {
             if (p != null) {
                 p.destroy();

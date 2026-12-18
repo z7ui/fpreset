@@ -17,16 +17,20 @@ import java.nio.charset.StandardCharsets;
  * 关键约束：
  * 1) 旧版本残留的 daemon 不会随 App 卸载/更新而死，所以启动前先 pkill 掉所有同名脚本，
  *    保证全局只有一个实例（否则每多一个实例就多一份 dumpsys 开销）。
- * 2) 灭屏时不跑 dumpsys（避免破坏待机），只 sleep 20 秒。
- * 3) 「待复位」期间才额外采集前台 Activity，避免长时间停留在安全文件夹里时反复 fork su。
+ * 2) 灭屏时不跑 dumpsys（避免破坏待机），只 sleep 20 秒；判活阈值必须大于 20 秒。
+ * 3) 前台 Activity 采样由无障碍事件按需打开短窗口（见 AutoResetService.requestActivitySample）。
  */
 public final class RootDaemon {
 
     private static final String TAG = "FpRootDaemon";
+    /** 灭屏循环 sleep 20 秒，判活必须留够余量，否则亮灭屏交界会误判卡死并反复重启 daemon。 */
+    private static final long STATE_FRESH_MS = 45_000L;
+    private static final long ACTIVITY_FRESH_MS = 6_000L;
     private static final String STATE_NAME = "fp_state.txt";
     private static final String SCREEN_NAME = "fp_screen.txt";
     private static final String NEED_ACT_NAME = "fp_need_act.txt";
     private static final String ACT_NAME = "fp_activity.txt";
+    private static final String USER_NAME = "fp_user.txt";
     private static final String SCRIPT_NAME = "fp_daemon.sh";
 
     private static Process proc;
@@ -54,9 +58,13 @@ public final class RootDaemon {
         }
     }
 
-    private static String readLine(File f, long maxAgeMs) {
-        long age = System.currentTimeMillis() - f.lastModified();
-        if (!f.exists() || age > maxAgeMs) {
+    private static String readLine(File f, long minMtimeMs, long maxAgeMs) {
+        if (!f.exists()) {
+            return "";
+        }
+        long mtime = f.lastModified();
+        long age = System.currentTimeMillis() - mtime;
+        if (mtime < minMtimeMs || age > maxAgeMs) {
             return "";
         }
         try (BufferedReader r = new BufferedReader(
@@ -79,10 +87,10 @@ public final class RootDaemon {
         if (alive) {
             // su 进程还活着不代表脚本还活着：脚本卡在 dumpsys 或已退出时，
             // su 会一直挂着，只看 isAlive() 会永远等不到重启。
-            if (stateFresh(ctx, 15_000L)) {
+            if (stateFresh(ctx, STATE_FRESH_MS)) {
                 return true;
             }
-            Log.w(TAG, "daemon 还在但状态文件 15 秒没更新，判定卡住，重启");
+            Log.w(TAG, "daemon 还在但状态文件 " + (STATE_FRESH_MS / 1000) + " 秒没更新，判定卡住，重启");
             proc.destroy();
             proc = null;
         }
@@ -97,6 +105,7 @@ public final class RootDaemon {
             File screen = file(ctx, SCREEN_NAME);
             File needAct = file(ctx, NEED_ACT_NAME);
             File act = file(ctx, ACT_NAME);
+            File user = file(ctx, USER_NAME);
             File pid = file(ctx, "fp_daemon.pid");
 
             String body =
@@ -104,6 +113,7 @@ public final class RootDaemon {
                     + "SCREEN='" + screen.getAbsolutePath() + "'\n"
                     + "NEED='" + needAct.getAbsolutePath() + "'\n"
                     + "ACT='" + act.getAbsolutePath() + "'\n"
+                    + "USER='" + user.getAbsolutePath() + "'\n"
                     + "PID='" + pid.getAbsolutePath() + "'\n"
                     + "echo $$ > \"$PID\"\n"
                     + "while true; do\n"
@@ -114,10 +124,12 @@ public final class RootDaemon {
                     // timeout 防止 dumpsys 卡死把整个循环钉住（toybox 自带 timeout）
                     + "  L=$(timeout 3 dumpsys fingerprint 2>/dev/null | grep -o '\"id\":150[^}]*\"accept\":[0-9]*')\n"
                     + "  printf '%s\\n' \"$L\" > \"$STATE\"\n"
-                    + "  if [ \"$(cat \"$NEED\" 2>/dev/null)\" = \"1\" ]; then\n"
-                    + "    A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
-                    + "    printf '%s\\n' \"$A\" > \"$ACT\"\n"
-                    + "  fi\n"
+                    // `cmd activity get-current-user` 在 Secure Folder 里仍返回 0，不能用来判断 u150；
+                    // 必须看 topResumedActivity 的 ActivityRecord u<id>。
+                    + "  A=$(timeout 3 dumpsys activity activities 2>/dev/null | grep -m1 ResumedActivity)\n"
+                    + "  printf '%s\\n' \"$A\" > \"$ACT\"\n"
+                    + "  U=$(timeout 2 cmd activity get-current-user 2>/dev/null | head -1)\n"
+                    + "  printf '%s\\n' \"$U\" > \"$USER\"\n"
                     + "  sleep 2\n"
                     + "done\n";
             try (FileOutputStream fos = new FileOutputStream(script)) {
@@ -188,7 +200,44 @@ public final class RootDaemon {
 
     /** 读 daemon 采集到的前台 Activity 行；空串表示暂时没有。 */
     public static String readTopActivity(Context ctx) {
-        return readLine(file(ctx, ACT_NAME), 6_000L);
+        return readTopActivitySince(ctx, 0L);
+    }
+
+    /** 只接受在 minMtimeMs 之后写入的前台 Activity 样本，避免读到切换前的旧快照。 */
+    public static String readTopActivitySince(Context ctx, long minMtimeMs) {
+        return readLine(file(ctx, ACT_NAME), minMtimeMs, ACTIVITY_FRESH_MS);
+    }
+
+    public static long topActivityUpdatedAt(Context ctx) {
+        File f = file(ctx, ACT_NAME);
+        return f.exists() ? f.lastModified() : 0L;
+    }
+
+    /** 读 daemon 每 2 秒写出的当前前台用户 ID；-1 表示暂时读不到。 */
+    public static int readCurrentUser(Context ctx) {
+        return readCurrentUserSince(ctx, 0L);
+    }
+
+    /** 只接受在 minMtimeMs 之后写入的用户样本，避免把切换前的旧值当成“已离开”。 */
+    public static int readCurrentUserSince(Context ctx, long minMtimeMs) {
+        String line = readLine(file(ctx, USER_NAME), minMtimeMs, 8_000L);
+        if (line.isEmpty()) {
+            return -1;
+        }
+        // 只接受纯数字，防止命令报错文本被当作用户 ID
+        if (!line.matches("\\d+")) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(line);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    public static long currentUserUpdatedAt(Context ctx) {
+        File f = file(ctx, USER_NAME);
+        return f.exists() ? f.lastModified() : 0L;
     }
 
     public static synchronized void stop(Context ctx) {
