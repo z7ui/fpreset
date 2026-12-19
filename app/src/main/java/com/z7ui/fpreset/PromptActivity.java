@@ -17,7 +17,7 @@ import android.util.Log;
  * 失败恢复：
  * - 超时/系统中断：1.5 秒后自动重试一次
  * - 仍失败：标记 wait_unlock，下一次亮屏解锁后由 AutoResetService 自动再弹一次
- * - 用户主动点取消/返回：本次不再骚扰，等下一次进出安全文件夹再触发
+ * - 用户点取消/返回：1.5 秒后自动重弹一次；再次取消才挂到下一次解锁自动补一次
  */
 public class PromptActivity extends Activity {
 
@@ -56,6 +56,7 @@ public class PromptActivity extends Activity {
     private SharedPreferences sp;
     private boolean finished = false;
     private boolean succeeded = false;
+    private boolean cancelRetryScheduled = false;
     private int generation = 0;
     private int retryCount = 0;
 
@@ -103,7 +104,7 @@ public class PromptActivity extends Activity {
                 .setNegativeButton(getString(R.string.action_cancel), getMainExecutor(),
                         (d, w) -> {
                             if (gen == generation && !finished) {
-                                finishFailure("negative_button", true);
+                                handleUserCancel("negative_button");
                             }
                         })
                 .build();
@@ -128,7 +129,11 @@ public class PromptActivity extends Activity {
                     // 这时按“非主动取消”处理 → WAIT_UNLOCK → 解锁后自动重弹。
                     KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
                     boolean locked = km != null && km.isKeyguardLocked();
-                    finishFailure("error_" + errorCode, !locked);
+                    if (locked) {
+                        finishFailure("error_" + errorCode, false);
+                    } else {
+                        handleUserCancel("error_" + errorCode);
+                    }
                 } else if (isRetryable(errorCode) && retryCount < MAX_AUTO_RETRIES) {
                     retryCount++;
                     sp.edit().putString(AutoResetService.K_LAST_ERROR,
@@ -154,6 +159,30 @@ public class PromptActivity extends Activity {
 
     private boolean isExplicitCancel(int code) {
         return code == ERR_USER_CANCELED || code == ERR_NEGATIVE_BUTTON;
+    }
+
+    /**
+     * 用户点取消/返回：先按“可恢复”处理，1.5 秒后自动重弹一次；
+     * 连续取消两次才挂到 wait_unlock（下一次解锁自动补），不再把返回当成永久放弃复位。
+     */
+    private void handleUserCancel(String reason) {
+        if (finished || cancelRetryScheduled) {
+            return;
+        }
+        if (retryCount < MAX_AUTO_RETRIES) {
+            cancelRetryScheduled = true;
+            retryCount++;
+            sp.edit().putString(AutoResetService.K_LAST_ERROR, "cancel_" + reason).apply();
+            Log.w(TAG, "user cancel, auto re-show in " + RETRY_DELAY_MS + "ms");
+            handler.postDelayed(() -> {
+                cancelRetryScheduled = false;
+                if (!finished) {
+                    startVerify();
+                }
+            }, RETRY_DELAY_MS);
+        } else {
+            finishFailure(reason, false);
+        }
     }
 
     private boolean isRetryable(int code) {
@@ -222,7 +251,7 @@ public class PromptActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (!finished) {
-            finishFailure("back", true);
+            handleUserCancel("back");
         } else {
             super.onBackPressed();
         }
